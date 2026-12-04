@@ -759,6 +759,9 @@ func rexPicks(ctx context.Context, sf *surfacer, prev *sourceState) ([]Card, str
 	}
 	prompt := fmt.Sprintf(`Today is %s. %s
 
+The Rex versions she runs right now (judge every release against these: a change in a version she already has isn't news, and her setup working on it is the proof):
+%s
+
 Your knowledge folder (follow SKILL.md):
 
 %s
@@ -767,7 +770,7 @@ What you showed last time (keep, update or drop each):
 
 Her latest reactions to Rex cards (useful; less = less of this; not = not this):
 %s
-`, time.Now().Format("Monday 2006-01-02"), since, kb, prevJSON, reactJSON)
+`, time.Now().Format("Monday 2006-01-02"), since, rexVersions(sf.cfg), kb, prevJSON, reactJSON)
 
 	model := orDefault(sf.cfg.Surface.Model, "sonnet")
 	mcp := `{"mcpServers":{"superlogical":{"type":"http","url":"https://www.superlogical.com/rex/community-mcp"}}}`
@@ -840,6 +843,34 @@ Her latest reactions to Rex cards (useful; less = less of this; not = not this):
 			Link: link, Level: level, At: at, Picked: true})
 	}
 	return cards, picked.Note, nil
+}
+
+// rexVersions lists the Rex server version on this machine and each host
+// gad looks at, one line each.
+func rexVersions(cfg *Config) string {
+	type who struct {
+		Version string `json:"rex_version"`
+	}
+	one := func(args ...string) string {
+		out, err := runProcess(8*time.Second, append([]string{rexBin()}, args...)...)
+		if err != nil {
+			return "not reachable"
+		}
+		var w who
+		if json.Unmarshal([]byte(out), &w) != nil || w.Version == "" {
+			return "unknown"
+		}
+		return w.Version
+	}
+	lines := []string{"- this Mac's server (the one the iPad and Mac apps use): " + one("whoami", "--json")}
+	local, _ := os.Hostname()
+	for _, h := range threadHosts(cfg) {
+		if strings.EqualFold(strings.SplitN(local, ".", 2)[0], h) || strings.Contains(h, ".") {
+			continue // this machine, or a host that isn't one of hers
+		}
+		lines = append(lines, "- "+h+": "+one("-S", h, "whoami", "--json"))
+	}
+	return strings.Join(lines, "\n")
 }
 
 // logRun keeps a line per agent run: what it cost and what it said.
