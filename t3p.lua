@@ -9,6 +9,8 @@
 --   Today's Board…          (⌃⌘B) overdue, due soon, unfinished, this week
 --   Tidy Up Work…           what's stale, untracked, orphaned, overdue
 --   Manage Work…            describe, tag, park, close, reopen, severity
+--   New Thread…             a topic (Rex session), a project and an agent: a new
+--                           tab there running the agent in the project's folder
 --   Go to Thread…           agent threads in Rex tabs on every machine; jump to one
 --   Open Shell in…          a plain shell session in a place's folder
 --
@@ -216,7 +218,7 @@ end
 -- other folder opens it; the first row picks the folder you're in; New
 -- Folder… makes one there and picks it; typing a path jumps there. kind
 -- (optional) browses that kind's host, such as WSL.
-local function browse(kind)
+local function browse(kind, title, use)
   local dir = nil
   for _ = 1, 200 do
     local args = { "browse" }
@@ -225,7 +227,8 @@ local function browse(kind)
     local ok, listing = pcall(t3p_json, args)
     if not ok then return nil, listing end
     dir = listing.dir
-    local rows = { { id = PICK_HERE, title = "Add " .. (listing.display:match("([^/\\]+)$") or listing.display) .. " to T3",
+    local here = listing.display:match("([^/\\]+)$") or listing.display
+    local rows = { { id = PICK_HERE, title = use and (use .. " " .. here) or ("Add " .. here .. " to T3"),
       subtitle = listing.display, icon = "plus" } }
     rows[#rows + 1] = { id = NEW_FOLDER, title = "New Folder…", subtitle = "Make one in " .. listing.display, icon = "plus" }
     if listing.parent then rows[#rows + 1] = { id = UP, title = "..", subtitle = listing.parent, icon = "folder" } end
@@ -235,7 +238,7 @@ local function browse(kind)
       rows[#rows + 1] = { id = item.path, title = item.name, subtitle = item.git and "repository" or nil,
         icon = item.git and "branch" or "folder" }
     end
-    local picked, why = rex.ui.pick{ title = "Add Folder to T3", placeholder = listing.display .. "  (type a path to jump)",
+    local picked, why = rex.ui.pick{ title = title or "Add Folder to T3", placeholder = listing.display .. "  (type a path to jump)",
       allow_other = true, items = rows }
     if picked == nil then return nil, why end
     if type(picked) == "table" then
@@ -403,6 +406,54 @@ local function shell()
 end
 
 ---------------------------------------------------------------------------
+-- New Thread (in Rex)
+---------------------------------------------------------------------------
+
+local NEW_TOPIC, OTHER_FOLDER = "\0topic", "\0other"
+
+-- new_rex_thread asks for a topic (a Rex session: the one you're in first,
+-- or a new one), a project (the one used last first, or any folder) and an
+-- agent (Claude Code first), then opens a tab in that session running the
+-- agent in the project's folder, and shows it.
+local function new_rex_thread(ctx)
+  if ctx ~= nil and ctx.server ~= nil then
+    fail("the session is on " .. ctx.server .. "; New Thread works on this machine for now")
+  end
+  local topics = t3p_json({ "threads", "topics", "--current", (ctx and ctx.session_id) or "" }, 20)
+  topics[#topics + 1] = { id = NEW_TOPIC, title = "New Topic…", subtitle = "A new Rex session", icon = "plus" }
+  local topic, why = rex.ui.pick{ title = "New Thread", placeholder = "Topic", confirm = "Next", items = topics }
+  if topic == nil then return stop(why) end
+  local args = { "threads", "new" }
+  if topic == NEW_TOPIC then
+    local name
+    name, why = rex.ui.input{ title = "New Topic", placeholder = "Topic name", confirm = "Next" }
+    if name == nil then return stop(why) end
+    name = trim(name)
+    if name == "" then return end
+    args[#args + 1] = "--topic"; args[#args + 1] = name
+  else
+    args[#args + 1] = "--session"; args[#args + 1] = topic
+  end
+  local places = t3p_json({ "threads", "places" }, 60)
+  places[#places + 1] = { id = OTHER_FOLDER, title = "Other Folder…", subtitle = "Any folder on this machine", icon = "plus" }
+  local dir
+  dir, why = rex.ui.pick{ title = "New Thread", placeholder = "Project", confirm = "Next", items = places }
+  if dir == nil then return stop(why) end
+  if dir == OTHER_FOLDER then
+    dir, why = browse(nil, "New Thread in…", "Use")
+    if dir == nil then return stop(why) end
+  end
+  local agent
+  agent, why = rex.ui.pick{ title = "New Thread", placeholder = "Agent", confirm = "Start",
+    items = t3p_json({ "threads", "agents" }, 10) }
+  if agent == nil then return stop(why) end
+  args[#args + 1] = "--dir"; args[#args + 1] = dir
+  args[#args + 1] = "--agent"; args[#args + 1] = agent
+  local r = t3p_json(args, 30)
+  rex.client.queue("session.select", { session_id = r.session_id, window_id = r.window_id })
+end
+
+---------------------------------------------------------------------------
 -- Go to Thread
 ---------------------------------------------------------------------------
 
@@ -443,8 +494,10 @@ end
 -- Registering
 ---------------------------------------------------------------------------
 
-local function action(name, title, description, keywords, run)
-  rex.action{ name = name, title = title, description = description, category = "T3 Code",
+-- category: "T3 Code" for what goes through T3, "Threads" for agent threads
+-- in Rex tabs, which don't touch T3.
+local function action(name, title, description, keywords, run, category)
+  rex.action{ name = name, title = title, description = description, category = category or "T3 Code",
     keywords = keywords, run = run }
 end
 
@@ -456,8 +509,10 @@ action("t3p_tidy", "Tidy Up Work…", "What's stale, untracked, orphaned or over
   "t3p t3 project case clean stale orphan overdue untracked nested", tidy)
 action("t3p_manage", "Manage Work…", "Describe, tag, park, close or reopen a project or case",
   "t3p t3 project case note describe tag park close reopen severity", manage)
+action("t3p_new_rex_thread", "New Thread…", "An agent in a new tab of a topic's session, in a project's folder",
+  "t3p thread new agent claude codex opencode topic session tab project start", new_rex_thread, "Threads")
 action("t3p_go_thread", "Go to Thread…", "Agent threads in Rex tabs on every machine, newest first; jump to one",
-  "t3p thread threads agent claude codex go jump switch find topic session tab", go_to_thread)
+  "t3p thread threads agent claude codex go jump switch find topic session tab", go_to_thread, "Threads")
 action("t3p_shell", "Open Shell in…", "A shell session in a project's or case's folder",
   "t3p shell terminal session project case folder", shell)
 
@@ -510,7 +565,7 @@ bind_key(config.key)
 bind_board_key(config.board_key)
 
 M._internal = { find_tools = find_tools, t3p = t3p, open_thread = open_thread, new_thread = new_thread,
-  tidy = tidy, manage = manage, go_to_thread = go_to_thread, today = today, browse = browse, new_folder = new_folder, apply_fix = apply_fix,
+  tidy = tidy, manage = manage, go_to_thread = go_to_thread, new_rex_thread = new_rex_thread, today = today, browse = browse, new_folder = new_folder, apply_fix = apply_fix,
   reset = function() tools = nil end }
 
 return M

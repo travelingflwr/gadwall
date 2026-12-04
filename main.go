@@ -38,6 +38,9 @@ const usage = `t3p: your work in T3 Code, by kind.
   t3p mkdir [--kind K] [--git] <dir> <name>  a new folder in dir (--git: a repository)
   t3p last <env/project> [workspace]     the worktree a project was last opened in
   t3p threads [--json|--rows]            agent threads in Rex tabs, on every host, newest first
+  t3p threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode]
+                                         a tab in that topic's session, running the agent there
+  t3p threads topics [--current S] | places | agents   New Thread's choices, as palette rows
   t3p threads go --client APP --session S [--window W] [--host H]   show one in a Rex app
   t3p config [init]                      where the config is; init writes an example
   t3p doctor                             check the setup, and each machine's

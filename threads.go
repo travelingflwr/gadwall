@@ -126,11 +126,13 @@ func agentOf(name string) string {
 
 // fromRecord reads a tab's resume record: the agent, its folder and its
 // conversation id. ok is false when the server can't say (an older Rex).
-func fromRecord(host, block string) (agent, cwd, conv string, ok bool) {
+// The session is named because rex run in a Rex pane looks only in that
+// pane's session otherwise.
+func fromRecord(host, session, block string) (agent, cwd, conv string, ok bool) {
 	var r struct {
 		Records []resumeRecord `json:"records"`
 	}
-	if err := rexJSON(host, &r, "block", "call", "-b", block, "program_resume_records"); err != nil {
+	if err := rexJSON(host, &r, "block", "call", "-s", session, "-b", block, "program_resume_records"); err != nil {
 		return "", "", "", false
 	}
 	for _, rec := range r.Records {
@@ -151,9 +153,9 @@ func fromRecord(host, block string) (agent, cwd, conv string, ok bool) {
 
 // fromProcess is the fallback for servers without resume records: which
 // agent is in front, and where. The conversation isn't known.
-func fromProcess(host, block string) (agent, cwd string) {
+func fromProcess(host, session, block string) (agent, cwd string) {
 	var p procInfo
-	if err := rexJSON(host, &p, "block", "call", "-b", block, "process"); err != nil {
+	if err := rexJSON(host, &p, "block", "call", "-s", session, "-b", block, "process"); err != nil {
 		return "", ""
 	}
 	for _, n := range []string{p.Foreground.Name, p.Foreground.Argv0, p.Foreground.Path} {
@@ -192,9 +194,11 @@ func hostThreads(host string) ([]*Thread, error) {
 					wg.Add(1)
 					go func(s rexSession, w rexWindow, block string) {
 						defer wg.Done()
-						agent, cwd, conv, ok := fromRecord(host, block)
-						if !ok {
-							agent, cwd = fromProcess(host, block)
+						agent, cwd, conv, ok := fromRecord(host, s.SessionID, block)
+						// No record: an older Rex, or an agent that doesn't
+						// report yet (Codex, OpenCode). Then what's in front.
+						if !ok || agent == "" {
+							agent, cwd = fromProcess(host, s.SessionID, block)
 						}
 						if agent == "" {
 							return
@@ -393,6 +397,9 @@ func goTo(host, client, session, window string) error {
 }
 
 func threadsCmd(rest []string) error {
+	if len(rest) > 0 && (rest[0] == "topics" || rest[0] == "places" || rest[0] == "agents" || rest[0] == "new") {
+		return newThreadCmd(rest[0], rest[1:])
+	}
 	if len(rest) > 0 && rest[0] == "go" {
 		a := parseArgs(rest[1:])
 		return goTo(a.flags["host"], a.flags["client"], a.flags["session"], a.flags["window"])

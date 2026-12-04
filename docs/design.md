@@ -44,7 +44,7 @@ A topic can have threads on both machines. On each machine they sit in a session
 iPad / Mac Rex app
    │  palette actions (t3p.lua)            Composer → types into the agent
    ▼
-Rex server on Nova ───────────── Rex server on mallard
+Rex server on Nova ──── rex -S ──── Rex server on mallard
    │  sessions = topics                    │  sessions = topics (mirrors)
    │  tabs = threads running claude/codex  │
    │  OSC 7577 resume after restarts       │
@@ -53,9 +53,10 @@ t3p on Nova (home: registry)  ◄── ssh ──  t3p on mallard (owns its pla
 ```
 
 - **Rex** owns sessions, tabs and resuming. We never re-create what Rex restores.
+- **Rex is the transport.** t3p reaches another machine's sessions and tabs with `rex -S <host>`, through the connection Rex already has to that machine's Rex server (an `ssh://` host runs the system `ssh` to it). t3p opens no connections of its own for threads.
 - **The agents** own their conversations: Claude Code in `~/.claude/projects/<folder>/<id>.jsonl`, Codex in its own store.
 - **t3p** owns the registry: which topics exist, which threads belong to them, each thread's project, machine, agent and conversation ID, and its status (active, idle or archived). The registry is a cache rebuilt by **reconciling** against Rex (`rex ls` on each host) and the agents' conversation files. It is never the source of truth for what's running, which is what tr3x got wrong.
-- **t3p on Nova is the home registry.** Each machine's t3p keeps owning its own places, as today, and answers Nova over SSH.
+- **t3p on Nova is the home registry.** Each machine's t3p keeps owning its own places, as today, and answers Nova over its own SSH for now (`ssh <machine> t3p export --local`), the one place t3p still connects by itself.
 
 ## What it does
 
@@ -149,10 +150,10 @@ Do this as its own step, with `rex config check` and a Rex restart test after ea
 
 0. **Atuin spike.** ~~Install 18.24+ on Nova and mallard, turn on Threads, sync between the two, and resume one specific thread from a script.~~ Done 2026-11-26. Left: a full move to mallard with a real turn, and `--in codex`.
 0b. **Clear out the cruft** (above). rexurrect was removed from Nova, mallard, vesta and nucleus on 2026-11-26: its autosave, `init.lua` line, Claude hook and zsh plugin are gone, the binary was uninstalled on Nova and archived on the Linux machines, and its snapshots are kept. The rest is still to do.
-1. Registry and reconcile: read what's in Rex and the agents' files on both machines, then show it in **Go to Thread**.
-2. **New Thread** with topics as sessions, Nova only.
+1. Registry and reconcile: read what's in Rex and the agents' files on both machines, then show it in **Go to Thread**. Done 2026-11-26.
+2. **New Thread** with topics as sessions, Nova only. Built 2026-11-28: topics are the Rex sessions' names (the one you're in first, or a new one), the project used last comes first, Claude Code is the default agent, and the tab is a shell in the project folder with the agent typed in, so Rex can resume it. No worktree, no first prompt.
 3. Mallard as a target, and **Move Thread**.
-4. **Tidy Up** for threads (archive) and the `cleanupPeriodDays` setting.
+4. **Tidy Up** for threads (archive). `cleanupPeriodDays` is 3650 on all four machines since 2026-11-28.
 5. Later: Hand Off, Map, Overflow, Drafts.
 
 Each step is small enough to try on the iPad before the next one.
