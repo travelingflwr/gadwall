@@ -442,6 +442,14 @@ func threadsCmd(rest []string) error {
 		}
 		return closeTab(a.flags["host"], a.flags["session"], a.flags["window"])
 	}
+	if len(rest) > 0 && rest[0] == "resume" {
+		a := parseArgs(rest[1:])
+		t, err := resumeIn(a.flags["session"], a.flags["topic"], a.flags["dir"], a.flags["conv"])
+		if err != nil {
+			return err
+		}
+		return printJSON(t)
+	}
 	if len(rest) > 0 && rest[0] == "tidy" {
 		return tidyThreadsCmd(rest[1:])
 	}

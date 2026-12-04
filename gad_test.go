@@ -645,3 +645,27 @@ func TestErrTextKeepsTheReason(t *testing.T) {
 		t.Fatal("one line stays one line")
 	}
 }
+
+func TestConversationsAndOnYourMind(t *testing.T) {
+	now := time.Now()
+	all := map[string]atuinThread{
+		"a": {SessionID: "a", Cwd: "/life/Dreaming/ai-and-work", Title: "older", Updated: now.Add(-48 * time.Hour)},
+		"b": {SessionID: "b", Cwd: "/life/Dreaming/ai-and-work/notes", Title: "newer", Updated: now.Add(-time.Hour)},
+		"c": {SessionID: "c", Cwd: "/life/Dreaming/ai-and-workshop", Title: "elsewhere", Updated: now},
+	}
+	cs := conversationsIn("/life/Dreaming/ai-and-work", all)
+	if len(cs) != 2 || cs[0].ID != "b" || cs[1].ID != "a" {
+		t.Fatalf("conversations: %+v", cs)
+	}
+	quiet := &Kind{Name: "dream", Quiet: true}
+	old := now.Add(-200 * 24 * time.Hour)
+	p := &Place{Key: "d", Name: "ai-and-work", Host: "local", Path: "/x", Last: &old, kind: quiet}
+	ix := &Index{cfg: &Config{stale: 90 * 24 * time.Hour}, now: now, Places: []*Place{p}}
+	if f := ix.checks(false); len(f) != 0 {
+		t.Fatalf("a quiet place nagged: %+v", f)
+	}
+	b := board(ix, now)
+	if len(b) != 1 || b[0].Section != "On your mind" {
+		t.Fatalf("board: %+v", b)
+	}
+}

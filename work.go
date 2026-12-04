@@ -194,6 +194,21 @@ func board(ix *Index, now time.Time) []BoardRow {
 			out = append(out, BoardRow{Row: r, Section: s.name})
 		}
 	}
+	// On your mind: one quiet place a day, not touched in the last three
+	// days, so an old conversation comes back before it's forgotten.
+	var quiet []int
+	for i, p := range ix.Places {
+		if !shown[p] && !p.Offline && p.status() == "open" && p.kind != nil && p.kind.Quiet &&
+			(p.Last == nil || now.Sub(*p.Last) > 3*24*time.Hour) {
+			quiet = append(quiet, i)
+		}
+	}
+	if len(quiet) > 0 {
+		i := quiet[int(now.Unix()/86400)%len(quiet)]
+		r := all[i]
+		r.Detail = strings.TrimPrefix("On your mind · "+r.Detail, " · ")
+		out = append(out, BoardRow{Row: r, Section: "On your mind"})
+	}
 	return out
 }
 
@@ -245,7 +260,7 @@ func (ix *Index) checks(reach bool) []Finding {
 			raise(p, "overdue", fmt.Sprintf("update overdue by %s (Sev %d)", span(ix.now.Sub(*p.Due)), p.Sev),
 				fixes("updated", "park"))
 		}
-		if open && p.Last != nil && ix.now.Sub(*p.Last) > ix.cfg.stale {
+		if open && p.Last != nil && ix.now.Sub(*p.Last) > ix.cfg.stale && (p.kind == nil || !p.kind.Quiet) {
 			raise(p, "stale", "nothing for "+span(ix.now.Sub(*p.Last)), fixes("park", "close", "ignore"))
 		}
 		if reach && open && p.kind != nil && p.owner == nil && len(p.kind.Track) > 0 {

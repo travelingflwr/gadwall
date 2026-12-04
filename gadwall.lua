@@ -10,6 +10,7 @@
 --     Go to Thread…         agent threads in Rex tabs on every machine; jump to one
 --     Move Thread…          carry one to another machine, where it resumes from Atuin
 --     Tidy Up Threads…      archive (close) tabs that are doubled, quiet, or in a closed place
+--     Think…                Dreaming: pick a subject, then continue a conversation or start one
 --   Work
 --     Today's Board…        (⌃⌘B) overdue, due soon, unfinished, this week
 --     New <Kind>…           for each kind with create = true (a case, say)
@@ -471,6 +472,44 @@ local function tidy_threads(ctx)
 end
 
 ---------------------------------------------------------------------------
+-- Think (Dreaming)
+---------------------------------------------------------------------------
+
+local NEW_SUBJECT, NEW_TALK = "\0new-subject", "\0new-talk"
+
+-- think picks a subject (or a new one), then a conversation in it to
+-- continue (or a new one), and opens it in the Dreaming topic. Every
+-- conversation in a subject's folder is indexed by Atuin, so any of them
+-- can be picked back up.
+local function think(ctx)
+  local rows = gad_json({ "think" }, 30)
+  rows[#rows + 1] = { id = NEW_SUBJECT, title = "New Subject…", subtitle = "Something new to think about together", icon = "plus" }
+  local key, why = rex.ui.pick{ title = "Think", placeholder = "What about", confirm = "Next", items = rows }
+  if key == nil then return stop(why) end
+  local conv = NEW_TALK
+  if key == NEW_SUBJECT then
+    local name
+    name, why = rex.ui.input{ title = "New Subject", placeholder = "AI and work, what a good life is…", confirm = "Start" }
+    if name == nil then return stop(why) end
+    name = trim(name)
+    if name == "" then return end
+    key = gad_json({ "new", "dream", name }, 30).path
+  else
+    local talks = gad_json({ "talks", key, "--rows" }, 30)
+    table.insert(talks, 1, { id = NEW_TALK, title = "New Conversation", subtitle = "Claude reads the notes and where you left off first", icon = "plus" })
+    conv, why = rex.ui.pick{ title = "Think", placeholder = "Continue which conversation", confirm = "Open", items = talks }
+    if conv == nil then return stop(why) end
+  end
+  local r
+  if conv == NEW_TALK then
+    r = gad_json({ "threads", "new", "--topic", "Dreaming", "--dir", key, "--agent", "claude" }, 30)
+  else
+    r = gad_json({ "threads", "resume", "--topic", "Dreaming", "--dir", key, "--conv", conv }, 30)
+  end
+  rex.client.queue("session.select", { session_id = r.session_id, window_id = r.window_id })
+end
+
+---------------------------------------------------------------------------
 -- The manager
 ---------------------------------------------------------------------------
 
@@ -512,6 +551,8 @@ action("gad_move_thread", "Move Thread…", "Carry a thread to another machine: 
   "gad thread move machine mallard nova carry resume atuin", move_thread, "Threads")
 action("gad_tidy_threads", "Tidy Up Threads…", "Archive tabs: a conversation open twice, a closed or parked place, quiet ones",
   "gad thread tidy archive close quiet stale twin", tidy_threads, "Threads")
+action("gad_think", "Think…", "Dreaming: continue a conversation about big things, or start one",
+  "gad think dream dreaming conversation deep talk ai society aspiration", think, "Threads")
 action("gad_today", "Today's Board…", "What's overdue, due soon, unfinished and active this week; pick one to start a thread",
   "gad today board due overdue unfinished week dashboard agenda", today, "Work")
 action("gad_tidy", "Tidy Up Work…", "What's stale, unreachable or overdue, with a fix for each",

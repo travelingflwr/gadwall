@@ -236,6 +236,21 @@ function placeLine(p) {
   return out + "</div>";
 }
 
+// Conversations: every one captured in the place's folder, each of which
+// can be picked back up. A quiet kind's (Dreaming) open in the Dreaming topic.
+function talks(p, k) {
+  if (!p.local) return "";
+  const cs = (S.talks || {})[p.key];
+  if (!cs) return '<h3>Conversations</h3><p class="spin">…</p>';
+  const head = `<h3>Conversations</h3>${k.quiet ? '<p class="note">Continue picks one back up; a new one starts with Claude reading the notes and where you left off.</p>' : ""}`;
+  if (!cs.length) return head + '<p class="note">None yet.</p>';
+  return head + '<div class="lines">' + cs.slice(0, 12).map((c, i) => `<div class="line"><div class="row" style="cursor:default">
+    <span class="name">${esc(c.title || "Untitled conversation")}</span>
+    <span class="facts">${esc(ago(c.updated))}${c.messages ? " · " + c.messages + " messages" : ""}
+      <button class="btn quiet" data-act="resume" data-i="${i}">Continue</button></span></div></div>`).join("") + "</div>"
+    + (cs.length > 12 ? `<p class="note">and ${cs.length - 12} older</p>` : "");
+}
+
 function placeDetail(p) {
   const k = S.kinds.find(k => k.name === p.kind) || {};
   const g = p.git;
@@ -246,7 +261,7 @@ function placeDetail(p) {
     .filter(([, v]) => v).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("");
   const sevs = (k.severities || []).map(s => `<option value="${s}"${p.sev === s ? " selected" : ""}>Sev ${s}</option>`).join("");
   return `<div class="detail" data-key="${esc(p.key)}">
-    <dl class="kv">${kv}</dl>
+    <dl class="kv">${kv}</dl>${talks(p, k)}
     <div class="acts"><input id="note" type="text" placeholder="A one-line note: what is this?" value="${esc(p.note || "")}">
       <button class="btn" data-act="note">Save note</button></div>
     <div class="acts">${(p.tags || []).map(t => `<span class="chip">#${esc(t)}<button data-act="untag" data-t="${esc(t)}" aria-label="Remove ${esc(t)}">×</button></span>`).join("")}
@@ -423,7 +438,20 @@ $("#view").addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const key = b.dataset.key || b.closest(".detail")?.dataset.key;
   switch (b.dataset.act) {
-    case "toggle": S.open = S.open === key ? null : key; render(); break;
+    case "toggle": S.open = S.open === key ? null : key; render();
+      if (S.open && placeBy(key)?.local) {
+        S.talks ??= {};
+        api("talks?place=" + encodeURIComponent(key)).then(cs => { S.talks[key] = cs; render(); }, e => { S.talks[key] = []; toast(e.message, true); });
+      } break;
+    case "resume": {
+      const p = placeBy(S.open), c = S.talks[S.open][+b.dataset.i];
+      const quiet = (S.kinds.find(k => k.name === p.kind) || {}).quiet;
+      try {
+        const r = await api("resume", {conv: c.id, dir: p.path, topic: quiet ? "Dreaming" : p.name, app: $("#app").value});
+        toast(r.warning || "Continuing it in " + (quiet ? "Dreaming" : p.name), !!r.warning);
+      } catch (err) { toast(err.message, true); }
+      break;
+    }
     case "kind": S.kind = b.dataset.k; render(); break;
     case "status": S.status = b.dataset.s; render(); break;
     case "place": S.view = "places"; S.open = key; S.status = "all"; S.q = ""; render(); break;

@@ -19,6 +19,7 @@ You decide what your work is called. One machine might have **projects** (reposi
 | | **Go to Thread…** | Every agent thread in Rex tabs, on every machine, newest first. Pick one to jump to it. |
 | | **Move Thread…** | Carry a thread to another machine. A tab in the same topic there runs `atuin resume` in the same folder (cloning the repository or making the folder if it's missing), and the tab here closes if you say so. Work that isn't pushed is warned about, since the copy there won't have it. Claude Code and Codex. |
 | | **Tidy Up Threads…** | Tabs worth archiving: a conversation open in two tabs, a thread whose place is closed or parked, and threads quiet for `thread_quiet`. Archiving closes the tab; the conversation stays, and `atuin resume` brings it back. |
+| | **Think…** | Dreaming: pick a subject (or a new one), then continue one of its conversations or start a new one, in the Dreaming topic. See below. |
 | Work | **Today's Board…** `⌃⌘B` | What to look at today: updates overdue and due soon, unfinished work (uncommitted or unpushed, touched in the last 30 days), then this week's. Pick one to start a thread in it. |
 | | **New *Kind*…** | For each kind with `create = true`: name it, pick a severity, and it's made from the template, then a thread starts in it. |
 | | **Tidy Up Work…** | What's stale, overdue, or tracks a share that can't be reached, each with its fixes: park, close, mark an update as sent, or don't ask again. |
@@ -30,12 +31,31 @@ You decide what your work is called. One machine might have **projects** (reposi
 
 A kind's tracked folders (`track` below) are given to the agent with `--add-dir`, so a case's thread can read its share too. Claude Code and Codex take that flag; OpenCode doesn't, so it starts in the folder only.
 
+## Dreaming
+
+Dreaming is for long conversations with Claude about big things: AI and society, aspirations, what a good life is. Each **subject** is a folder in `~/Life/Dreaming`, made from a template whose `AGENTS.md` asks Claude to be a thinking partner rather than a task list, to read the notes and where you left off first, and to add each conversation's summary to `conversations.md`.
+
+- **Every conversation is indexed.** Atuin captures each one started in the subject's folder; `gad talks <subject>`, Think… and the manager's place view list them, newest first.
+- **Any of them can be continued.** Continue opens a tab in the Dreaming topic running `atuin resume`, with the whole conversation.
+- **It never nags.** The kind is `quiet`: never stale, never in Tidy Up. Instead Today has an **On your mind** line, a different subject each day, from those not talked about in the last three days.
+
+```toml
+[[kind]]
+name     = "dream"
+plural   = "Dreaming"
+roots    = ["~/Life/Dreaming"]
+detect   = "any"
+create   = true
+template = "~/Life/Dreaming/.template"   # copy templates/dream from this repo
+quiet    = true
+```
+
 ## The manager
 
 `gad ui` (or `gad gui`, or **Open Manager…** in the palette) opens a page in a [Ladybird](https://ladybird.org) pane beside yours, with five views:
 
 - **Today:** the board, with Open and New Thread on each line.
-- **Places:** filter by text, kind and status. Open a place to see its folder, git state, last thread and README line, and to change its note, tags, status or severity, or start a thread in it.
+- **Places:** filter by text, kind and status. Open a place to see its folder, git state, README line and every conversation in it (each with Continue), and to change its note, tags, status or severity, or start a thread in it.
 - **Threads:** by machine, then topic. **Show** brings a thread up in the Rex app chosen under **Show in**.
 - **Tidy Up:** threads to archive, then places, each with its fixes as buttons.
 - **Setup:** your kinds, the health check (`gad doctor`), and an editor for the config that checks it before saving and keeps the old one as `config.toml.bak`.
@@ -131,6 +151,9 @@ gad threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|op
 gad threads move --window W --to HOST [--host H]
 gad threads close --session S --window W [--host H]
 gad threads tidy [--json]              tabs worth archiving
+gad threads resume --conv ID --dir DIR (--session ID | --topic NAME)
+gad talks <place> [--json]             every conversation captured in a place's folder
+gad think                              Dreaming's subjects, most recently talked about first
 gad resolve <place|folder>             where a thread in it works: its folder and tracked ones
 gad new <kind> <name> [--sev N] [--machine M]
 gad note <place> [text…]   gad tag <place> +a -b

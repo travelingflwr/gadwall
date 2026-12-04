@@ -37,6 +37,9 @@ type Kind struct {
 	// How often each severity needs an update, as Go durations or "5d".
 	// A kind with a cadence has due dates.
 	Cadence map[string]string `toml:"cadence"`
+	// Quiet places never nag: never stale, never in Tidy Up. Today brings
+	// one back now and then instead ("On your mind"). For Dreaming.
+	Quiet bool `toml:"quiet"`
 
 	re      *regexp.Regexp
 	cadence map[int]time.Duration

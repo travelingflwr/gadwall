@@ -165,6 +165,14 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		}
 		ix := e.index(true)
 		reply(w, board(ix, ix.now), nil)
+	case "talks":
+		// Every conversation captured in a place's folder.
+		out, err := s.run(30*time.Second, "talks", r.URL.Query().Get("place"), "--json")
+		var v any
+		if err == nil {
+			err = json.Unmarshal([]byte(out), &v)
+		}
+		reply(w, v, err)
 	case "check":
 		e, err := setup()
 		if err != nil {
@@ -241,6 +249,7 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 		Window  string   `json:"window"`
 		App     string   `json:"app"`
 		To      string   `json:"to"`
+		Conv    string   `json:"conv"`
 		Close   bool     `json:"close"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
@@ -304,6 +313,25 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 			err = st.save()
 		}
 		reply(w, map[string]bool{"ok": true}, err)
+	case "resume":
+		// Continue a conversation: a tab in the topic's session running
+		// atuin resume, shown in the app named.
+		out, err := s.run(30*time.Second, "threads", "resume", "--conv", body.Conv, "--dir", body.Dir, "--topic", body.Topic)
+		t := &newThread{}
+		if err == nil {
+			err = json.Unmarshal([]byte(out), t)
+		}
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		res := map[string]any{"thread": t}
+		if body.App != "" {
+			if err := goTo("", body.App, t.SessionID, t.WindowID); err != nil {
+				res["warning"] = "opened, but couldn't show it: " + err.Error()
+			}
+		}
+		reply(w, res, nil)
 	case "archive":
 		// Close a thread's tab; the conversation stays.
 		reply(w, map[string]bool{"ok": true}, closeTab(body.Host, body.Session, body.Window))

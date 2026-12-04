@@ -112,6 +112,12 @@ func openThread(session, topic, dir, agent string, dirs []string) (*newThread, e
 	if err != nil {
 		return nil, err
 	}
+	return openTab(session, topic, dir, cmd)
+}
+
+// openTab opens a tab in a topic's session (found by id, or by name and
+// made if missing) with a shell in dir, and types cmd into it.
+func openTab(session, topic, dir, cmd string) (*newThread, error) {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return nil, fmt.Errorf("%s isn't a folder here", dir)
 	}

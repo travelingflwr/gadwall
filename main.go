@@ -44,6 +44,9 @@ const usage = `gad (Gadwall): your work, by kind, and the agent threads on it.
   gad threads move --window W --to HOST [--host H]   carry a thread to another machine (atuin resume there)
   gad threads close --session S --window W [--host H]   close a thread's tab; the conversation stays
   gad threads machines                   where a thread can go, as palette rows
+  gad threads resume --conv ID --dir DIR (--session ID | --topic NAME)   pick a conversation back up in a new tab
+  gad talks <place> [--json|--rows]      every conversation captured in a place's folder, newest first
+  gad think                              the quiet places (Dreaming), most recently talked about first, as palette rows
   gad threads tidy [--json|--rows]       tabs worth archiving: a conversation open twice, a closed or parked place, quiet ones
   gad ui (or gui) [--below] [--app APP]  the manager: everything above in a page, in a pane beside this one
   gad serve [--addr HOST:PORT]           the manager's server (127.0.0.1:7357); gad ui starts it
@@ -162,6 +165,16 @@ func run(argv []string) error {
 	}
 	if cmd == "serve" {
 		return serveCmd(rest)
+	}
+	if cmd == "talks" {
+		return talksCmd(rest)
+	}
+	if cmd == "think" {
+		e, err := setup()
+		if err != nil {
+			return err
+		}
+		return printJSON(thinkRows(e))
 	}
 	if cmd == "ui" || cmd == "gui" {
 		return uiCmd(rest)

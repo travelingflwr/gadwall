@@ -14,7 +14,7 @@ Gadwall already has what life areas need: **kinds** (each a folder of places), *
 | Outdoors | `trip` | one trip or run: `2027-05-14 Moab` | `~/Life/Outdoors` | **dated**: on Today 30 days ahead; a gear and route template |
 | Home | `chore` | a recurring job: furnace filter, gutters | `~/Life/Home` | **comes back**: due again `every` N days after you mark it done |
 | Events | `event` | `2027-06-14 Anniversary` | `~/Life/Events` | **dated**, with lead times: a month out (plan), a week out (book), the day |
-| Dreaming | `dream` | a thread of thought: a question, a wish, a what-if | `~/Life/Dreaming` | **never nags**: no stale, no due; Today brings an old one back now and then |
+| Dreaming | `dream` | a subject Amy and Claude keep talking about: AI and society, aspirations | `~/Life/Dreaming` | **built**: every conversation indexed and continuable; never nags; Today brings one back |
 
 The folders sit under `~/Life` so they sync and back up together, apart from code. Each is plain Markdown that you, an agent or any editor can read.
 
@@ -49,4 +49,14 @@ This puts the "deep thought discussions" in a place made for them: a folder that
 2. Templates with `AGENTS.md` for each kind; `gad config init --life` writes the seven kinds and makes `~/Life/…` with templates.
 3. Areas strip in the manager; Think… in the palette.
 
-Open question for you: what Dreaming should feel like (see the Dreaming row above for the starting point).
+## Dreaming, as built (2026-12-04)
+
+Amy's words: aspirations, but all of them Amy and Claude conversations about big things, AI and society, deep thought; tracked and indexed, and able to be continued.
+
+- A subject is a folder; its template's `AGENTS.md` makes Claude a thinking partner and the keeper of `conversations.md` and `notes.md`.
+- Atuin indexes every conversation in the folder; **Think…**, `gad talks` and the manager list them, and **Continue** resumes any of them in the Dreaming topic.
+- `quiet = true`: no nagging; **On your mind** on Today instead.
+
+At the deepest level this is what SupplicantCity was about: a continuity layer that lowers the cost of carrying many threads of thought. The difference is the agent's place in it. It isn't a reasoning layer behind the surfaces; it's a participant: doing the work in each place, thinking alongside in Dreaming, and keeping the record of what was said.
+
+Still to come: bringing in deep conversations that happened elsewhere (in other folders, or on claude.ai) by linking them to a subject.
