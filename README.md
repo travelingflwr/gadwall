@@ -1,28 +1,44 @@
-# gad
+# Gadwall
 
-Your work in [T3 Code](https://github.com/pingdotgg/t3code), by kind, from [Rex](https://www.superlogical.com/rex)'s palette.
+Your work, by kind, and the agent threads working on it, in [Rex](https://www.superlogical.com/rex). The command is `gad`.
 
-You decide what your work is called. One machine might have **projects** (repositories under `~/Projects`), and another **cases** (folders named by case number, made from a template, with due dates by severity and a customer upload share they also work in). gad lists all of them together. For each one it shows what it is and where it stands:
+You decide what your work is called. One machine might have **projects** (repositories under `~/Projects`), another **cases** (folders named by number, made from a template, with due dates by severity and a share they also work in). Gadwall calls each of these folders a **place**, lists every place together, and says what each one is and where it stands:
 
-- **Its note, or failing that the first line of its README.** That's the "what was this again?" answer.
+- **What it is:** your note, or else the first line of its README, or else the title of the last agent thread in it.
 - **Git:** branch, uncommitted changes, ahead and behind.
-- **Last activity:** whichever is newer, the latest T3 thread or the latest commit.
+- **Last activity:** whichever is newer, the last agent thread in the folder (or a folder inside it) or the last commit.
 - **Status and due dates:** open, parked or closed, plus severity and when the next update is due, for kinds that track those.
 
-It also offers to fix what's drifted: projects T3 doesn't have, T3 projects whose folder is gone, projects nobody has touched in months, a project that swallows the projects inside it, and cases that are overdue for an update.
-
-gad started as a T3-flavoured [rex-projects](https://github.com/almonk/rex-projects) and is meant to replace it. It also takes in the case ideas from casedeck and caseload.
+**Threads** are agent conversations (Claude Code, Codex or OpenCode) running in Rex tabs. A **topic** is a Rex session that holds threads, such as Admin or Rex. Gadwall stores nothing about threads: each time it asks Rex what's running in each tab on every machine, and asks [Atuin](https://atuin.sh) for each conversation's title and last activity.
 
 ## In Rex
 
-| Action | |
-|---|---|
-| **New T3 Thread…** `⌥⌘T` | Pick anything: what T3 has (on every machine tr3x follows), what it doesn't yet, or **Add Folder…**. A folder T3 doesn't have is added first. Then pick where to work (the folder, a worktree, or a new worktree; the last one used is listed first), and tr3x's composer opens for the first message. |
-| **New *Kind*…** | For each kind with `create = true`: name it, pick a severity, and it's created from the template, added to T3 with its shares, and opened. |
-| **Today's Board…** `⌃⌘B` | What to look at today: overdue and due soon (kinds with due dates, like cases), unfinished work (uncommitted or unpushed, touched in the last 30 days), then this week's. Pick one to start a thread in it. |
-| **Tidy Up Work…** | Each finding comes with its fixes: add to T3, park, close, mark an update as sent, or don't ask again. |
-| **Manage Work…** | Describe, tag, park, close, reopen, or set the severity. Closing takes it out of the picker, and off T3's list only if it has no threads. **gad never deletes anything:** it never touches folders and never passes `--force` to T3, so T3 refuses to remove a project with threads, and gad says so. |
-| **Open Shell in…** | A plain shell session in the folder, which is what rex-projects did. |
+| | Action | |
+|---|---|---|
+| Threads | **New Thread…** `⌥⌘T` | Pick a topic (the session you're in comes first, or start a new one), a place (the one used last comes first, or any folder) and an agent (Claude Code comes first). A new tab opens in that session: a shell in the place's folder with the agent typed in, so Rex can resume it after a restart. |
+| | **Go to Thread…** | Every agent thread in Rex tabs, on every machine, newest first. Pick one to jump to it. |
+| Work | **Today's Board…** `⌃⌘B` | What to look at today: updates overdue and due soon, unfinished work (uncommitted or unpushed, touched in the last 30 days), then this week's. Pick one to start a thread in it. |
+| | **New *Kind*…** | For each kind with `create = true`: name it, pick a severity, and it's made from the template, then a thread starts in it. |
+| | **Tidy Up Work…** | What's stale, overdue, or tracks a share that can't be reached, each with its fixes: park, close, mark an update as sent, or don't ask again. |
+| | **Manage Work…** | Describe, tag, park, close, reopen, or set the severity. |
+| | **Open Manager…** | All of the above in a page beside your pane (see below). |
+| | **Open Shell in…** | A plain shell session in a place's folder. |
+
+**Gadwall never deletes anything.** Closing a place only takes it out of the picker; its folder is never touched.
+
+A kind's tracked folders (`track` below) are given to the agent with `--add-dir`, so a case's thread can read its share too. Claude Code and Codex take that flag; OpenCode doesn't, so it starts in the folder only.
+
+## The manager
+
+`gad ui` (or `gad gui`, or **Open Manager…** in the palette) opens a page in a [Ladybird](https://ladybird.org) pane beside yours, with five views:
+
+- **Today:** the board, with Open and New Thread on each line.
+- **Places:** filter by text, kind and status. Open a place to see its folder, git state, last thread and README line, and to change its note, tags, status or severity, or start a thread in it.
+- **Threads:** by machine, then topic. **Show** brings a thread up in the Rex app chosen under **Show in**.
+- **Tidy Up:** each finding, with its fixes as buttons.
+- **Setup:** your kinds, the health check (`gad doctor`), and an editor for the config that checks it before saving and keeps the old one as `config.toml.bak`.
+
+The page is served by `gad serve`, which `gad ui` starts when it isn't running, on `127.0.0.1:7357`. Each change it makes runs `gad` itself with one of a short list of commands, so it can do nothing the command line can't. Each page carries a token that the server requires on every call, and the server refuses requests addressed to any other host name, so another web page can't drive it.
 
 ## Install
 
@@ -31,20 +47,21 @@ go build -o ~/.local/bin/gad .
 ln -s "$PWD/gadwall.lua" ~/.config/rex/gadwall.lua
 ```
 
-Then add this line to `~/.config/rex/init.lua`, *after* `require("tr3x")`:
+Then add this line to `~/.config/rex/init.lua`:
 
 ```lua
-pcall(require, "gad")
+pcall(require, "gadwall")
 ```
 
-`gad doctor` checks the setup. gad takes the tr3x path and environment the Lua file passes it, read from `tr3x.lua`, so it reaches T3 the same way tr3x does.
+Gadwall needs Rex, and Atuin 18.24 or later with Threads turned on (`atuin hook install claude`) for thread titles and last activity. Without Atuin it still works; threads just have no titles, and places only know their last commit. `gad doctor` checks the setup.
 
 ## Configure
 
-You don't need a config to start: with none, there's one kind, `project`, in `~/Projects`. `gad config init` writes an example to `~/.config/gad/config.toml` (`%APPDATA%\gad` on Windows):
+You don't need a config to start: with none, there's one kind, `project`, in `~/Projects`. `gad config init` writes an example to `~/.config/gadwall/config.toml` (`%APPDATA%\gadwall` on Windows). You can also edit it in the manager's Setup view.
 
 ```toml
-stale_after = "90d"
+stale_after = "90d"                  # no thread or commit for this long: Tidy Up asks about it
+rex_hosts = ["Mallard"]              # Rex hosts whose tabs Go to Thread looks at; default: every host Rex knows
 
 [[kind]]
 name  = "project"
@@ -54,71 +71,79 @@ detect = "git"                       # git: repositories only. any: every folder
 [[kind]]
 name     = "case"
 host     = "wsl"                     # in this machine's WSL ("wsl:Ubuntu" for a named distro)
-machine  = "…"                       # what T3 calls that environment
-roots    = ["~/Claude_Work"]
+roots    = ["~/Cases"]
 detect   = "any"
 match    = '^\d{6,}'
 create   = true
-template = "~/Claude_Work/.template"
-track    = ["/mnt/t/upload/ftp/{number}"]   # given to T3 with --track; {name} and {number}
-related  = "RELATED"                 # case numbers in this file get their shares tracked too
+template = "~/Cases/.template"
+track    = ["/mnt/t/upload/{number}"]   # given to the agent with --add-dir; {name} and {number}
+related  = "RELATED"                 # numbers in this file get their tracked folders too
 cadence  = { 1 = "24h", 2 = "48h", 3 = "5d", 4 = "7d" }
-worktrees = false
 ```
 
-Notes, tags, statuses and due dates are kept in `~/.local/state/gad/places.json` (`%LOCALAPPDATA%\gad` on Windows). That file stays on the machine, and nothing in it goes to T3.
+Notes, tags, statuses and due dates are kept in `~/.local/state/gadwall/places.json` (`%LOCALAPPDATA%\gadwall` on Windows), on the machine they belong to.
 
 ## Other machines
 
-Each machine runs its own gad, and that gad **owns the places whose folders are there**: their notes, statuses and due dates. Name the other machines in your config:
+**Threads** on other machines are reached through Rex: Gadwall asks each Rex host what's in its tabs with `rex -S <host>`, using the connection Rex already has.
+
+**Places** on other machines go over SSH, because Rex has no way to run a command on another host and return its output. Each machine runs its own `gad`, which owns the places whose folders are there. Name the other machines in your config:
 
 ```toml
 [[machine]]
-name = "buildbox"            # as T3 names it (tr3x envs)
-ssh  = "buildbox"            # the ssh destination; default: name
-gad  = "~/.local/bin/gad"   # gad there; this is the default
+name = "mallard"
+ssh  = "mallard"             # the ssh destination; default: name
+gad  = "~/.local/bin/gad"    # gad there; this is the default
 ```
 
-To list everything, your gad asks each machine's gad for its places in one SSH call (`gad export`) and merges them with what tr3x knows about that machine's T3. Changes are sent to the machine that owns the place, and that machine's gad makes them: a note, park or close, adding a folder to T3, or `gad new --machine buildbox case 123`.
+Your `gad` asks each machine's `gad` for its places in one SSH call (`gad export`), and sends each change to the machine that owns the place, whose `gad` makes it: a note, park or close, or `gad new --machine mallard case 123`.
 
-- **Nothing is copied between machines,** so nothing needs syncing, and work data stays on the machine it belongs to.
-- **A machine that can't be reached** shows the last list it sent, marked *offline*. It's read-only until that machine is back.
-- **Each other machine needs** gad, the `t3` CLI, and `ssh <name>` working without a password. tr3x is only needed on the machine you work from. Each machine's own `~/.config/gad/config.toml` names its kinds.
+- **Nothing is copied between machines,** so nothing needs syncing.
+- **A machine that can't be reached** shows the last list it sent, marked *offline*, and can't be changed until it's back.
+- **Each machine needs** `gad` and its own config, and `ssh <name>` must work without a password.
 
 Install on a Linux machine from here:
 
 ```sh
-GOOS=linux GOARCH=amd64 go build -o gad-linux . && scp gad-linux buildbox:.local/bin/gad
+GOOS=linux GOARCH=amd64 go build -o gad-linux . && scp gad-linux mallard:.local/bin/gad
 gad doctor        # checks each machine too
 ```
+
+New Thread opens tabs on this machine only for now. Starting or moving a thread onto another machine is next.
 
 ## Mac, Linux and Windows
 
 - **Mac and Linux:** every kind runs on the local machine unless its config says otherwise.
-- **Windows:** gad is a native Windows binary, like T3's and Rex's Windows apps. A kind with `host = "wsl"` is reached the way T3's desktop app reaches its WSL backend. Every command for it (folder listing, git, `t3 project add`) runs inside the distro through `wsl.exe -d <distro> -- bash -lc …`, with arguments passed as arguments and never pasted into a script. gad never walks the slow `\\wsl.localhost` share. Paths are shown the way Windows opens them (`\\wsl.localhost\Ubuntu\home\…`).
-- **Shares:** gad checks whether a tracked share can be reached, with a timeout. It never lists what's in it.
-
-On Windows, WSL works from the tests and the cross-compile only; it hasn't been run on a real VDI. tr3x is Mac and Linux only today, and gad uses it to list T3's projects and open the composer. Without tr3x, gad can still list folders and add them to T3, using the `t3` CLI.
+- **Windows:** `gad` is a native Windows binary. A kind with `host = "wsl"` is reached inside the distro through `wsl.exe -d <distro> -- bash -lc …`, with arguments passed as arguments and never pasted into a script. Gadwall never walks the slow `\\wsl.localhost` share, and shows paths the way Windows opens them (`\\wsl.localhost\Ubuntu\home\…`). WSL is tested with fakes and the cross-compile only, not yet on a real machine, and threads in a WSL place aren't supported yet.
+- **Shares:** Gadwall checks whether a tracked folder can be reached, with a timeout. It never lists what's in it.
 
 ## Command line
 
 ```
 gad ls [--kind K] [--all] [--json]     everything, most pressing first
+gad board [--json]                     today: overdue, due soon, unfinished, active this week
 gad check [--json] [--reach]           what needs tidying up
-gad resolve [--kind K] <place|folder>  make it a T3 project if needed
-gad new <kind> <name> [--sev N]
+gad threads [--json]                   agent threads in Rex tabs, on every host, newest first
+gad threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode] [--add-dir D]…
+gad resolve <place|folder>             where a thread in it works: its folder and tracked ones
+gad new <kind> <name> [--sev N] [--machine M]
 gad note <place> [text…]   gad tag <place> +a -b
 gad park | open | close <place>        gad sev <place> N   gad updated <place>
-gad kinds   gad browse   gad config [init]   gad doctor
+gad ui   gad serve   gad kinds   gad browse   gad config [init]   gad doctor
 ```
+
+`gad help` lists everything.
 
 ## Tests
 
 ```sh
-go test ./...                               # fake tr3x and t3, temporary home folders
+go test ./...                               # a fake atuin and temporary home folders
 GOOS=windows GOARCH=amd64 go build -o /dev/null .
-luajit legacy/run_test.lua                  # the first Lua-only version, kept for reference
 ```
+
+## History
+
+Gadwall began in November 2026 as t3p, an index of work in [T3 Code](https://github.com/pingdotgg/t3code) driven from Rex through tr3x, and as a replacement for [rex-projects](https://github.com/almonk/rex-projects). In December 2026 it left T3 entirely: Rex now holds and resumes the agents' tabs, Atuin knows their conversations, and Gadwall is the layer that ties them to your work. `legacy/` keeps the first Lua-only version for reference.
 
 ## License
 

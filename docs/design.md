@@ -1,159 +1,132 @@
-# gad, next: topics, threads and projects in Rex
+# Gadwall: design
 
-Status: draft for discussion · 2026-11-26
+Status: living document · updated 2026-12-04
 
-## Why
+## What it is
 
-tr3x mirrors T3 Code into one Rex session. It looks good, but it breaks in ways that are expensive to fix:
+Gadwall ties your work to the agent threads working on it, in Rex. It knows your **places** (folders of work, sorted into kinds you name) and finds your **threads** (Claude Code, Codex or OpenCode conversations in Rex tabs), and offers what to do next with them: start a thread, jump to one, see what's due, tidy up.
 
-- state goes wrong after a wake, a server restart or an update;
-- fixes go through someone else's repo and PR process;
-- everything lands in a single session.
-
-Rex now resumes Claude Code and Codex by itself after a restart (the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume) and its built-in `claude` and `codex` resume rules). The agents' own interfaces in a Rex tab are good enough. What T3 still adds is managing projects and threads. gad already does half of that and is our own code, so gad grows into the whole thing, and T3 and tr3x leave this setup.
+It began as t3p, an index of work in T3 Code driven through tr3x. tr3x broke in ways that were expensive to fix (state went wrong after a wake, a server restart or an update; fixes went through someone else's repo; everything landed in one session). Rex now resumes Claude Code and Codex by itself after a restart, and the agents' own interfaces in a Rex tab are good enough, so on 2026-12-04 Gadwall left T3 and tr3x entirely. Work Claude stays with T3 Code, as its own fork, tested on Eider.
 
 ## Goals
 
 - **iPad and Mac are equal.** Same look and same flow. The iPad gets extra care for streamlining.
 - **Survive a restart, sleep or update with nothing to clean up.**
 - **Session per topic,** with 2–3 long-lived topics running at once.
-- **Projects and threads are easy to start, find, move and tidy.**
+- **Places and threads are easy to start, find, move and tidy.**
 - **Move a thread** to another machine, and later to another agent.
 - **Small and fully ours.** Rex will keep changing, so lean on what Rex provides and keep our layer thin.
+- **More than code.** Life areas, not just repositories (below).
 
 ## Not in scope
 
-- Work Claude, which stays on T3 Code.
-- A custom conversation renderer. Claude Code's interface is used as it is.
+- Work Claude: a fork of T3 Code, a separate tool.
+- A custom conversation renderer. Each agent's own interface is used as it is.
 - The iPhone.
 
 ## Concepts
 
 | Term | What it is | In Rex |
 |---|---|---|
-| **Topic** | A long-lived area of work, such as Admin, Rex or Mac. Holds any mix of agents and tabs. | A session with the topic's name, on each machine where it has threads. |
-| **Thread** | One agent conversation (Claude Code or Codex) started in a project folder. | One tab in the topic's session. |
-| **Project** | A folder of work: a repository, a case, a scratch area. | gad's existing places and kinds. |
-| **Machine** | Where a thread runs. **Nova** is home and **mallard** is overflow. | A Rex host. |
-
-A topic can have threads on both machines. On each machine they sit in a session with the same name, so the topic "mirrors" across machines.
+| **Place** | A folder of work: a repository, a case, a cabin plan. | A row in the palette and the manager. |
+| **Kind** | What you call a sort of place (project, case, …), where those folders live, and what's special about them (template, due dates, tracked folders). | Config, per machine. |
+| **Topic** | A long-lived area of work, such as Admin, Rex or Mac. Holds any mix of agents. | A Rex session with the topic's name, on each machine where it has threads. |
+| **Thread** | One agent conversation started in a place's folder. | One tab in the topic's session. |
+| **Machine** | Where a thread runs and where a place's folder is. **Nova** is home, **mallard** is overflow, **Eider** (a VM on Nova) tests the Work Claude fork. | A Rex host. |
 
 ## How it fits together
 
 ```
 iPad / Mac Rex app
-   │  palette actions (gadwall.lua)            Composer → types into the agent
+   │  palette actions (gadwall.lua) and the manager page (gad ui)
    ▼
 Rex server on Nova ──── rex -S ──── Rex server on mallard
    │  sessions = topics                    │  sessions = topics (mirrors)
-   │  tabs = threads running claude/codex  │
-   │  OSC 7577 resume after restarts       │
+   │  tabs = threads running agents        │
+   │  resumes them after restarts          │
    ▼                                       ▼
-gad on Nova (home: registry)  ◄── ssh ──  gad on mallard (owns its places)
+gad on Nova (home)  ◄──────── ssh ───────  gad on mallard (owns its places)
+        ▲                                        ▲
+        └──────── Atuin Threads (synced) ────────┘
 ```
 
-- **Rex** owns sessions, tabs and resuming. We never re-create what Rex restores.
-- **Rex is the transport.** gad reaches another machine's sessions and tabs with `rex -S <host>`, through the connection Rex already has to that machine's Rex server (an `ssh://` host runs the system `ssh` to it). gad opens no connections of its own for threads.
+- **Rex** owns sessions, tabs, resuming, and the connection between machines for threads. We never re-create what Rex restores.
 - **The agents** own their conversations: Claude Code in `~/.claude/projects/<folder>/<id>.jsonl`, Codex in its own store.
-- **gad** owns the registry: which topics exist, which threads belong to them, each thread's project, machine, agent and conversation ID, and its status (active, idle or archived). The registry is a cache rebuilt by **reconciling** against Rex (`rex ls` on each host) and the agents' conversation files. It is never the source of truth for what's running, which is what tr3x got wrong.
-- **gad on Nova is the home registry.** Each machine's gad keeps owning its own places, as today, and answers Nova over its own SSH for now (`ssh <machine> gad export --local`), the one place gad still connects by itself.
+- **Atuin** captures every conversation and syncs it between machines: titles, last activity, search, and resuming one elsewhere.
+- **gad** owns only what nobody else knows: the kinds, and each place's note, tags, status, severity and due date. Threads aren't stored: every listing reconciles from Rex (`rex ls` and each pane's resume record, on each host) and Atuin. Storing them was what tr3x got wrong.
+- **Rex is the transport for threads.** gad reaches another machine's sessions and tabs with `rex -S <host>`.
+- **Places on other machines go over SSH** (`ssh <machine> gad export --local`). Rex can't run a command on another host and return its output: `rex -S Mallard do -e …` runs its Lua on the calling machine. If Rex adds that, places move onto it and SSH drops out.
 
 ## What it does
 
-| Action | First version | What happens |
+| Action | State | What happens |
 |---|---|---|
-| **New Thread…** | ✓ | Pick a topic (or a new one), a project, an agent and a machine (Nova by default). Opens a tab in the topic's session there, running the agent in the project folder, and records it. |
-| **Go to Thread…** | ✓ | Lists threads across topics and machines with status and last activity, and jumps to one. |
-| **Resume** | ✓ (Rex does it) | After a restart, Rex reruns `claude --resume <id>` in the same tab. gad reconciles and changes nothing. |
-| **Move Thread…** | ✓ | Another machine: open a tab in the topic's session there running `atuin resume` for the thread, then archive the original. Fallback if Atuin can't: copy the conversation file and run `claude --resume`. |
-| **Tidy Up…** | ✓ | gad's existing tidy-up, extended to threads. See below. |
-| **Hand Off…** | later, maybe early | Another agent: `atuin resume` forked into Codex (or back) in a new tab of the same topic. It might come almost free with Move. |
-| **Map** | later | A picture of topics → threads → projects (Mermaid-style, drawn with kitty graphics) to see what's out there. |
-| **Overflow** | later | Suggest or pick mallard when Nova is busy, based on load. |
-| **Drafts** | later | Keep an unsent reply. See Atuin below. |
+| **New Thread…** | built | Pick a topic (or a new one), a place and an agent. Opens a tab in the topic's session, running the agent in the place's folder (with the kind's tracked folders as `--add-dir`). Nova only for now. |
+| **Go to Thread…** | built | Lists threads across topics and machines with title and last activity, and jumps to one. |
+| **Resume** | Rex does it | After a restart, Rex reruns `claude --resume <id>` in the same tab. Gadwall reconciles and changes nothing. |
+| **Today, Tidy Up, Manage** | built | The board, stale and overdue places with fixes, and a place's note, tags, status and severity. |
+| **The manager** | built | All of the above in a page beside your pane (`gad ui`). |
+| **Move Thread…** | next | Another machine: open a tab in the topic's session there through `rex -S`, in the mapped folder (`/Users/amyde/X` → `/home/amyde/X`, made if missing), running `atuin resume <id>`. Then offer to close the original tab; closing is the default, since two live copies of one conversation fork it. |
+| **Tidy Up for threads** | next | Archive threads that are quiet, whose branch is merged or whose place is closed. See below. |
+| **Hand Off…** | later | The same as Move, into another agent: `atuin resume --in codex` in a new tab of the same topic. |
+| **Map** | later | A picture of topics → threads → places. |
+| **Overflow** | later | Suggest mallard when Nova is busy. |
+| **Drafts** | later | Keep an unsent reply. Atuin doesn't cover this. |
 
 ## Cleanup: archive, never delete
 
 A thread is a candidate when any of these hold, with the thresholds configurable:
 
-- no activity for N days (gad already has `stale_after`);
+- no activity for N days (`stale_after`);
 - its branch is merged, or its worktree is gone;
-- its project is closed or parked;
+- its place is closed or parked;
 - its tab was closed while the conversation stayed.
 
-**Archiving** closes the tab and keeps everything: the conversation file and the registry entry. An archived thread can be reopened with `--resume`. Nothing is ever deleted unless you ask.
+**Archiving** closes the tab and keeps everything. An archived thread can be reopened with `--resume` or `atuin resume`. Nothing is ever deleted unless you ask. Claude Code's `cleanupPeriodDays` is 3650 on all four machines since 2026-11-28, so transcripts outlive archiving; Atuin keeps a second copy.
 
-**Needed now:** Claude Code deletes transcripts after `cleanupPeriodDays`, 30 days by default. For archiving to mean anything, raise that in `~/.claude/settings.json` on each machine, and check whether Codex prunes its sessions too.
+## Atuin
 
-## Atuin: use it for moving threads
-
-Since 18.24, Atuin has **Threads** ([launch post](https://blog.atuin.sh/threads-agent-sessions/), Oct 2026) as well as shell history:
-
-- **Capture.** It captures Claude Code, Codex and OpenCode sessions. Capture is opt-in.
-- **`atuin resume`.** Resumes a session on another machine, or forks it into a different agent "with all context intact".
-- **Sync.** End-to-end encrypted, through Atuin's server or a self-hosted one, or kept entirely local.
-- **`atuin mcp`.** Lets agents search past sessions, including the reasoning behind decisions.
-
-That is **Move Thread** and **Hand Off**, already built and maintained by someone else. So gad shouldn't build its own:
-
-- **Move Thread** and **Hand Off** call `atuin resume` in a new tab of the topic's session on the target machine. gad keeps only the topic, project and status around it.
-- **Archive** gets a second safety net. A thread captured by Atuin outlives Claude Code's own 30-day cleanup.
-- **Search** across all threads, for you and for agents, comes from Atuin, not from gad.
-- **Sync.** Self-hosted on Nova, or Atuin's server. The data is end-to-end encrypted either way.
+Since 18.24, Atuin has **Threads** as well as shell history: it captures Claude Code, Codex and OpenCode sessions (opt-in), syncs them end to end encrypted, resumes one on another machine or in another agent, and lets agents search past sessions (`atuin mcp`). That is Move and Hand Off, built and maintained by someone else, so Gadwall doesn't build its own.
 
 Learned by installing 18.25.1 on Nova and mallard (2026-11-26):
 
-- **Capture** uses agent hooks (`atuin hook install claude`, which adds a `PreToolUse`/`PostToolUse` hook to `~/.claude/settings.json`), and `atuin threads import` brings in older sessions. Nova imported 803 threads, mallard 23.
-- **Scriptable:** `atuin resume <id or unique prefix>` resumes without the picker. `--print` gives the command instead of running it, which suits a Rex tab.
-- **Cross-agent:** `--in codex` (or `claude-code`, and others) writes the thread out as a new session of that agent with the full history. Tool calls carry over as that agent's own where it has a similar tool, with notes where they don't map.
-- **Branches:** a thread continued separately on two machines becomes branches. `--branch`, `--switch` and `--fork` choose between them.
-- `atuin threads list | show | search | tail` covers what Go to Thread and search need.
-
-- **Sync works** (Atuin's hosted server, account on both machines): mallard lists the same 798 threads as Nova.
-- **Dry run, Nova → mallard:** `atuin resume <id> --print` on mallard rebuilt the Claude Code session from sync and printed `cd -- … && claude --resume <session id>`. The project folder `/Users/amyde/…` didn't exist there, so Atuin fell back to the current directory. **gad maps the folder** (`/Users/amyde/X` → `/home/amyde/X`, cloning or creating it if missing) and runs the resume from inside it.
+- **Capture** uses agent hooks (`atuin hook install claude`), and `atuin threads import` brings in older sessions.
+- **Scriptable:** `atuin resume <id or unique prefix>` resumes without the picker; `--print` gives the command instead of running it.
+- **Cross-agent:** `--in codex` writes the thread out as a new session of that agent with the full history.
+- **Branches:** a thread continued separately on two machines becomes branches; `--branch`, `--switch` and `--fork` choose between them.
+- **Sync works:** mallard lists the same threads as Nova.
+- **Dry run, Nova → mallard:** `atuin resume <id> --print` on mallard rebuilt a Nova session and printed `cd -- … && claude --resume <id>`. The folder didn't exist there, so Atuin fell back to the current one: Gadwall maps the folder and runs the resume from inside it.
+- `atuin threads list --style ndjson` answers in about 20 ms, so Gadwall asks it on every listing for each place's last activity.
 
 Still to test: a full move with a real turn on mallard, and `--in codex`.
 
-Drafts aren't covered by Atuin. They stay in "later".
+## Life areas
 
-## Moving off tr3x
+Beyond code, Gadwall should hold the rest of life (the user's list, 2026-12-04):
 
-1. Build the first version next to tr3x. Both can run at once.
-2. Move one topic at a time. For an existing T3 thread you want to keep, open it in T3 one last time and start a fresh thread with a handoff summary.
-3. When nothing is left in T3, remove tr3x (`tr3x uninstall`) and the plain rex-projects `projects.lua`, so there's one "new session in project" action.
-4. Update T3 on its own schedule, or stop updating it, since this setup no longer depends on it.
+1. Coding projects
+2. Creative projects
+3. Cabin
+4. Offroad and outdoor planning
+5. House and home chores
+6. Events and anniversaries
+7. Dreaming: life and deep-thought discussions (more to come)
 
-## Clearing out the cruft
-
-What Rex and Atuin now do natively, remove instead of maintaining:
-
-- **rexurrect** (cemcatik's session save and restore). The Rex server now restores sessions, tabs and panes after a restart, and resumes Claude Code. rexurrect's `auto-restore` also recreates sessions on top of that, which probably caused yesterday's "copy of the session made after Rex restarted". Remove:
-  1. `rexurrect autosave uninstall` (the launchd agent saving every 15 minutes);
-  2. the `rexurrect auto-restore` line at the top of `~/.config/rex/init.lua`, and the `rexurrect report claude` hook in `~/.claude/settings.json` (Rex's own `rex __internal session-start` hook stays, since it's what reports Claude Code for resuming);
-  3. `brew uninstall rexurrect`, keeping `~/.local/state/rexurrect` as an archive.
-- **tr3x** and **rex-projects** (`projects.lua`), as in *Moving off tr3x* above.
-- **Old `init.lua` copies** in `~/.config/rex` (`.bak-*`, `.before-*`): move them into one archive folder.
-- **Everything else `init.lua` loads** (lazyrex, heypad, resh, rexpad, Glance and others): review it once. Keep what you use, archive the rest.
-
-Do this as its own step, with `rex config check` and a Rex restart test after each removal. That way a broken `init.lua` can't silently turn off resuming: Rex trusts nothing when the config fails to load.
+Most of these are plain folders of notes, lists and plans, with an agent to think alongside. Each becomes a kind; what's due and what's been on your mind come up on the surfaces (Today, the manager, the palette). A proposal follows once Move Thread and thread tidying are in.
 
 ## Risks and open questions
 
-- **Go to Session across hosts:** Rex can't yet select a session on another host (a feature request in the Rex feedback). Jumping to a mallard thread from Nova may need the sessions bar for now.
-- **Two sessions with the same name:** the iPad's sessions bar shows topics per host. Do mirrored topics read as one topic, or as clutter? Try it with one topic first.
-- **A turn running when the server restarts is stopped.** The conversation resumes, but the work in progress doesn't continue.
-- **Path differences** between Nova (macOS, `/Users/amyde`) and mallard (Linux, `/home/amyde`): Claude Code files conversations by folder path, so a move has to map one home folder to the other. Check whether `atuin resume` handles this.
-- **Depending on Atuin:** a second moving part we don't own. Keep the calls to it in one place in gad, so switching to the file-copy fallback stays easy.
-- **Rex keeps changing:** keep each Rex-facing piece small, and keep it in `gadwall.lua` or one Go file.
+- **Go to Thread across hosts:** Rex can't yet select a session on another host from this one. Jumping to a mallard thread from Nova may need the sessions bar for now.
+- **Two sessions with the same name:** do mirrored topics read as one topic on the iPad, or as clutter?
+- **A turn running when the server restarts is stopped.** The conversation resumes; the work in progress doesn't continue.
+- **Path differences** between Nova (macOS, `/Users/amyde`) and mallard (Linux, `/home/amyde`): Claude Code files conversations by folder path, so a move maps one home to the other.
+- **Depending on Atuin:** a second moving part we don't own. Calls to it stay in one place (`threads.go`), so a file-copy fallback stays easy.
+- **Rex keeps changing:** keep each Rex-facing piece small, in `gadwall.lua` or one Go file.
+- **Hosts that don't answer** slow every thread listing by up to 20 seconds (Eider, when Parallels isn't running). `rex_hosts` in the config limits which hosts are asked.
 
-## Order of work
+## History
 
-0. **Atuin spike.** ~~Install 18.24+ on Nova and mallard, turn on Threads, sync between the two, and resume one specific thread from a script.~~ Done 2026-11-26. Left: a full move to mallard with a real turn, and `--in codex`.
-0b. **Clear out the cruft** (above). rexurrect was removed from Nova, mallard, vesta and nucleus on 2026-11-26: its autosave, `init.lua` line, Claude hook and zsh plugin are gone, the binary was uninstalled on Nova and archived on the Linux machines, and its snapshots are kept. The rest is still to do.
-1. Registry and reconcile: read what's in Rex and the agents' files on both machines, then show it in **Go to Thread**. Done 2026-11-26.
-2. **New Thread** with topics as sessions, Nova only. Built 2026-11-28: topics are the Rex sessions' names (the one you're in first, or a new one), the project used last comes first, Claude Code is the default agent, and the tab is a shell in the project folder with the agent typed in, so Rex can resume it. No worktree, no first prompt.
-3. Mallard as a target, and **Move Thread**.
-4. **Tidy Up** for threads (archive). `cleanupPeriodDays` is 3650 on all four machines since 2026-11-28.
-5. Later: Hand Off, Map, Overflow, Drafts.
-
-Each step is small enough to try on the iPad before the next one.
+1. 2026-11-22: t3p, an index of T3 projects by kind, through tr3x.
+2. 2026-11-26: Atuin spike; rexurrect removed; Go to Thread.
+3. 2026-11-28: New Thread, topics as Rex sessions.
+4. 2026-12-04: left T3 and tr3x; places are folders, activity comes from Atuin; the manager page; renamed Gadwall (`gad`).
