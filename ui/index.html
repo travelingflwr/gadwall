@@ -271,11 +271,34 @@ function threads() {
       out += `<h3>${esc(topic)}</h3><div class="lines">` + list.map(t => `<div class="line"><div class="row" style="cursor:default">
         <span class="name"><span class="agent">${esc(t.agent.replace("-code", ""))}</span>${esc(t.title || (t.cwd || "").split("/").pop() || t.tab)}</span>
         <span class="facts">${esc(ago(t.updated))}${t.messages ? " · " + t.messages + " messages" : ""}
-          <button class="btn quiet" data-act="go" data-i="${ts.indexOf(t)}">Show</button></span>
-        <span class="what">${esc(t.cwd || "")}</span></div></div>`).join("") + "</div>";
+          <button class="btn quiet" data-act="go" data-i="${ts.indexOf(t)}">Show</button>
+          <button class="btn quiet" data-act="moving" data-i="${ts.indexOf(t)}">Move…</button></span>
+        <span class="what">${esc(t.cwd || "")}</span></div>${S.moving === ts.indexOf(t) ? moveForm(t) : ""}</div>`).join("") + "</div>";
     }
   }
   return out;
+}
+
+// Move: pick a machine; the tab here closes afterwards unless unticked,
+// since two live copies of one conversation split it into branches.
+function moveForm(t) {
+  if (!S.machines2) return '<div class="acts"><span class="spin">…</span></div>';
+  const to = S.machines2.filter(m => m.id.toLowerCase() !== (t.machine || "").toLowerCase());
+  return `<div class="acts"><label for="mvTo">Move to</label><select id="mvTo">${to.map(m => `<option value="${esc(m.id)}">${esc(m.title)}</option>`).join("")}</select>
+    <label class="note"><input type="checkbox" id="mvClose" checked> Close the tab here afterwards</label>
+    <button class="btn go" data-act="move" data-i="${S.moving}">Move</button><button class="btn quiet" data-act="moving" data-i="-1">Cancel</button>
+    <span class="note">It resumes there from Atuin, in the same folder (cloned or made if missing).</span></div>`;
+}
+
+async function move(t) {
+  const to = $("#mvTo").value, close = $("#mvClose").checked;
+  toast("Moving to " + to + "…");
+  try {
+    const r = await api("move", {host: t.host, session: t.session_id, window: t.window_id, to, close, app: $("#app").value});
+    const w = [...(r.moved.warnings || []), ...(r.warning ? [r.warning] : [])];
+    toast(w.length ? w.join(" · ") : "Moved to " + to, w.length > 0);
+    S.moving = null; S.threads = null; render(); await loadThreads(); render();
+  } catch (e) { toast(e.message, true); }
 }
 
 function tidy() {
@@ -403,6 +426,9 @@ $("#view").addEventListener("click", async e => {
       await change(fix === "ignore" ? ["ignore", f.key, f.check] : [fix, f.key]); break;
     }
     case "go": show(S.threads.threads[+b.dataset.i]); break;
+    case "moving": S.moving = +b.dataset.i < 0 ? null : +b.dataset.i; render();
+      if (!S.machines2) { S.machines2 = await api("machines").catch(() => []); render(); } break;
+    case "move": move(S.threads.threads[+b.dataset.i]); break;
     case "doctor": S.doctor = {text: "Checking…"}; render(); S.doctor = await api("doctor").catch(err => ({text: err.message})); render(); break;
     case "loadcfg": S.config = await api("config"); render(); toast("Reverted"); break;
     case "savecfg":

@@ -8,6 +8,7 @@
 --     New Thread…           (⌥⌘T) a topic (Rex session), a place and an agent:
 --                           a new tab there running the agent in the place's folder
 --     Go to Thread…         agent threads in Rex tabs on every machine; jump to one
+--     Move Thread…          carry one to another machine, where it resumes from Atuin
 --   Work
 --     Today's Board…        (⌃⌘B) overdue, due soon, unfinished, this week
 --     New <Kind>…           for each kind with create = true (a case, say)
@@ -405,6 +406,55 @@ local function go_to_thread(ctx)
 end
 
 ---------------------------------------------------------------------------
+-- Move Thread
+---------------------------------------------------------------------------
+
+-- show_there brings a tab up in the app that asked: directly on this
+-- server, or through the other host's server.
+local function show_there(ctx, host, session_id, window_id)
+  if host == nil or host == "" then
+    rex.client.queue("session.select", { session_id = session_id, window_id = window_id })
+    return
+  end
+  local label = caller_label(ctx)
+  if label then pcall(gad, { "threads", "go", "--host", host, "--client", label, "--session", session_id, "--window", window_id }, 30) end
+end
+
+-- move_thread carries a thread to another machine: a tab in the topic's
+-- session there resumes it from Atuin, then the original tab closes if you
+-- say so (two live copies would split the conversation).
+local function move_thread(ctx)
+  local listing = gad_json({ "threads", "--rows" }, 60)
+  local rows = listing.rows or {}
+  if #rows == 0 then return tell("No agent threads are running in Rex tabs") end
+  local picked, why = rex.ui.pick{ title = "Move Thread", placeholder = "Which thread", confirm = "Next", items = rows }
+  if picked == nil then return stop(why) end
+  local t = rex.json.decode(picked)
+  local machines = {}
+  for _, m in ipairs(gad_json({ "threads", "machines" }, 20)) do
+    if m.id ~= t.machine then machines[#machines + 1] = m end
+  end
+  local to
+  to, why = rex.ui.pick{ title = "Move to", placeholder = "Machine", confirm = "Move", items = machines }
+  if to == nil then return stop(why) end
+  local args = { "threads", "move", "--window", t.window_id, "--to", to }
+  if t.host and t.host ~= "" then args[#args + 1] = "--host"; args[#args + 1] = t.host end
+  local m = gad_json(args, 120)
+  for _, w in ipairs(m.warnings or {}) do rex.log("warn", "gad: " .. w) end
+  local close
+  close, why = rex.ui.pick{ title = "Moved to " .. to .. ". Close the tab here?", confirm = "Choose", items = {
+    { id = "close", title = "Close it", subtitle = "The conversation goes on there; nothing is deleted" },
+    { id = "keep", title = "Keep it open", subtitle = "Two live copies split into branches if both go on" } } }
+  if close == "close" then
+    local cargs = { "threads", "close", "--session", t.session_id, "--window", t.window_id }
+    if t.host and t.host ~= "" then cargs[#cargs + 1] = "--host"; cargs[#cargs + 1] = t.host end
+    gad(cargs, 30)
+  end
+  show_there(ctx, m.host, m.session_id, m.window_id)
+  if m.warnings and #m.warnings > 0 then tell(m.warnings[1]) end
+end
+
+---------------------------------------------------------------------------
 -- The manager
 ---------------------------------------------------------------------------
 
@@ -442,6 +492,8 @@ action("gad_new_rex_thread", "New Thread…", "An agent in a new tab of a topic'
   "gad thread new agent claude codex opencode topic session tab project start", new_rex_thread, "Threads")
 action("gad_go_thread", "Go to Thread…", "Agent threads in Rex tabs on every machine, newest first; jump to one",
   "gad thread threads agent claude codex go jump switch find topic session tab", go_to_thread, "Threads")
+action("gad_move_thread", "Move Thread…", "Carry a thread to another machine: it resumes there from Atuin",
+  "gad thread move machine mallard nova carry resume atuin", move_thread, "Threads")
 action("gad_today", "Today's Board…", "What's overdue, due soon, unfinished and active this week; pick one to start a thread",
   "gad today board due overdue unfinished week dashboard agenda", today, "Work")
 action("gad_tidy", "Tidy Up Work…", "What's stale, unreachable or overdue, with a fix for each",

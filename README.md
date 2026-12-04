@@ -17,6 +17,7 @@ You decide what your work is called. One machine might have **projects** (reposi
 |---|---|---|
 | Threads | **New Thread…** `⌥⌘T` | Pick a topic (the session you're in comes first, or start a new one), a place (the one used last comes first, or any folder) and an agent (Claude Code comes first). A new tab opens in that session: a shell in the place's folder with the agent typed in, so Rex can resume it after a restart. |
 | | **Go to Thread…** | Every agent thread in Rex tabs, on every machine, newest first. Pick one to jump to it. |
+| | **Move Thread…** | Carry a thread to another machine. A tab in the same topic there runs `atuin resume` in the same folder (cloning the repository or making the folder if it's missing), and the tab here closes if you say so. Work that isn't pushed is warned about, since the copy there won't have it. Claude Code and Codex. |
 | Work | **Today's Board…** `⌃⌘B` | What to look at today: updates overdue and due soon, unfinished work (uncommitted or unpushed, touched in the last 30 days), then this week's. Pick one to start a thread in it. |
 | | **New *Kind*…** | For each kind with `create = true`: name it, pick a severity, and it's made from the template, then a thread starts in it. |
 | | **Tidy Up Work…** | What's stale, overdue, or tracks a share that can't be reached, each with its fixes: park, close, mark an update as sent, or don't ask again. |
@@ -109,7 +110,7 @@ GOOS=linux GOARCH=amd64 go build -o gad-linux . && scp gad-linux mallard:.local/
 gad doctor        # checks each machine too
 ```
 
-New Thread opens tabs on this machine only for now. Starting or moving a thread onto another machine is next.
+New Thread opens tabs on this machine; Move Thread carries one to another.
 
 ## Mac, Linux and Windows
 
@@ -125,6 +126,8 @@ gad board [--json]                     today: overdue, due soon, unfinished, act
 gad check [--json] [--reach]           what needs tidying up
 gad threads [--json]                   agent threads in Rex tabs, on every host, newest first
 gad threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode] [--add-dir D]…
+gad threads move --window W --to HOST [--host H]
+gad threads close --session S --window W [--host H]
 gad resolve <place|folder>             where a thread in it works: its folder and tracked ones
 gad new <kind> <name> [--sev N] [--machine M]
 gad note <place> [text…]   gad tag <place> +a -b

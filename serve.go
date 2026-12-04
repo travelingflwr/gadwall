@@ -189,6 +189,13 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		reply(w, rows, err)
 	case "agents":
 		reply(w, agentRows(), nil)
+	case "machines":
+		cfg, err := loadConfig()
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		reply(w, machineRows(cfg), nil)
 	case "apps":
 		reply(w, rexApps(), nil)
 	case "config":
@@ -217,6 +224,8 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 		Host    string   `json:"host"`
 		Window  string   `json:"window"`
 		App     string   `json:"app"`
+		To      string   `json:"to"`
+		Close   bool     `json:"close"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		reply(w, nil, err)
@@ -272,6 +281,35 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 		reply(w, map[string]any{"thread": t}, nil)
 	case "go":
 		reply(w, map[string]bool{"ok": true}, goTo(body.Host, body.App, body.Session, body.Window))
+	case "move":
+		// Move Thread: resume it on body.To, close the original if asked, and
+		// show it there in the app named.
+		args := []string{"threads", "move", "--window", body.Window, "--to", body.To}
+		if body.Host != "" {
+			args = append(args, "--host", body.Host)
+		}
+		out, err := s.run(120*time.Second, args...)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		m := &moved{}
+		if err := json.Unmarshal([]byte(out), m); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		res := map[string]any{"moved": m}
+		if body.Close {
+			if err := closeTab(body.Host, body.Session, body.Window); err != nil {
+				res["warning"] = "moved, but the tab here didn't close: " + err.Error()
+			}
+		}
+		if body.App != "" {
+			if err := goTo(m.Host, body.App, m.SessionID, m.WindowID); err != nil && res["warning"] == nil {
+				res["warning"] = "moved, but couldn't show it: " + err.Error()
+			}
+		}
+		reply(w, res, nil)
 	case "config":
 		reply(w, map[string]string{"path": configPath()}, saveConfig(body.Text))
 	default:

@@ -594,3 +594,24 @@ func TestBoard(t *testing.T) {
 		t.Fatalf("detail: %q", got[2].Detail)
 	}
 }
+
+func TestMoveMapsHomeAndQuotes(t *testing.T) {
+	if got := onThere("/Users/amyde/Projects/it's"); got != `"$HOME"/'Projects/it'\''s'` {
+		t.Fatalf("onThere: %s", got)
+	}
+	if onThere("/home/u") != `"$HOME"` || onThere("/srv/x") != `'/srv/x'` {
+		t.Fatal("onThere: home alone, and a folder outside home")
+	}
+	got := resumeLine("abc", "/Users/a/Projects/x/sub", "/Users/a/Projects/x", "git@github.com:a/x.git")
+	want := `{ [ -d "$HOME"/'Projects/x' ] || git clone 'git@github.com:a/x.git' "$HOME"/'Projects/x'; } && ` +
+		`mkdir -p "$HOME"/'Projects/x/sub' && cd "$HOME"/'Projects/x/sub' && atuin resume 'abc'`
+	if got != want {
+		t.Fatalf("resume line:\n%s\n%s", got, want)
+	}
+	if got := resumeLine("abc", "/tmp/y", "", ""); got != `mkdir -p '/tmp/y' && cd '/tmp/y' && atuin resume 'abc'` {
+		t.Fatalf("no repository: %s", got)
+	}
+	if !sameHost("", localMachineName()) || sameHost("", "mallard") {
+		t.Fatal("sameHost")
+	}
+}

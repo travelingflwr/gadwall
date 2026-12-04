@@ -307,6 +307,19 @@ func listThreads(hosts []string) ([]*Thread, []string) {
 	return threads, warnings
 }
 
+// machineRows are where a thread can go: this machine, then each Rex host
+// threads are looked for on. Each row's id is the host's label.
+func machineRows(cfg *Config) []Row {
+	me := localMachineName()
+	out := []Row{{ID: me, Title: me, Subtitle: "This machine", Icon: "terminal"}}
+	for _, h := range threadHosts(cfg) {
+		if !strings.EqualFold(h, me) {
+			out = append(out, Row{ID: h, Title: h, Icon: "terminal"})
+		}
+	}
+	return out
+}
+
 // threadHosts are the Rex hosts to look at besides this machine's server:
 // rex_hosts in the config, or every host `rex hosts` lists.
 func threadHosts(cfg *Config) []string {
@@ -403,6 +416,31 @@ func threadsCmd(rest []string) error {
 	if len(rest) > 0 && rest[0] == "go" {
 		a := parseArgs(rest[1:])
 		return goTo(a.flags["host"], a.flags["client"], a.flags["session"], a.flags["window"])
+	}
+	if len(rest) > 0 && rest[0] == "move" {
+		a := parseArgs(rest[1:])
+		if a.flags["window"] == "" || a.flags["to"] == "" {
+			return fmt.Errorf("usage: gad threads move --window W --to HOST [--host H]")
+		}
+		m, err := moveThread(a.flags["host"], a.flags["window"], a.flags["to"])
+		if err != nil {
+			return err
+		}
+		return printJSON(m)
+	}
+	if len(rest) > 0 && rest[0] == "close" {
+		a := parseArgs(rest[1:])
+		if a.flags["session"] == "" || a.flags["window"] == "" {
+			return fmt.Errorf("usage: gad threads close --session S --window W [--host H]")
+		}
+		return closeTab(a.flags["host"], a.flags["session"], a.flags["window"])
+	}
+	if len(rest) > 0 && rest[0] == "machines" {
+		cfg, err := loadConfig()
+		if err != nil {
+			return err
+		}
+		return printJSON(machineRows(cfg))
 	}
 	a := parseArgs(rest, "json", "rows")
 	cfg, err := loadConfig()
