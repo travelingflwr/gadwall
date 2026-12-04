@@ -13,6 +13,7 @@
 --     New <Kind>…           for each kind with create = true (a case, say)
 --     Tidy Up Work…         what's stale, unreachable, overdue
 --     Manage Work…          describe, tag, park, close, reopen, severity
+--     Open Manager…         all of the above in a page beside this pane (t3p ui)
 --     Open Shell in…        a plain shell session in a place's folder
 --
 -- Picking a place on the board, or making a new one, starts a thread in it
@@ -404,6 +405,31 @@ local function go_to_thread(ctx)
 end
 
 ---------------------------------------------------------------------------
+-- The manager
+---------------------------------------------------------------------------
+
+-- manager opens the manager page (t3p ui: places, threads, today, Tidy Up
+-- and the config) in a pane beside the one you're in, starting its server
+-- if it isn't running. Threads it starts are shown in the app that asked.
+local function manager(ctx)
+  if ctx ~= nil and ctx.server ~= nil then
+    fail("the session is on " .. ctx.server .. "; the manager runs on this machine")
+  end
+  local args = { "ui" }
+  local label = caller_label(ctx)
+  if label then args[#args + 1] = "--app"; args[#args + 1] = label end
+  if not (ctx and ctx.block_id) then
+    args[#args + 1] = "--print"
+    return tell("The manager is at " .. trim(t3p(args, 30)))
+  end
+  local argv = { find_tools().t3p }
+  for _, a in ipairs(args) do argv[#argv + 1] = a end
+  local r, err = rex.exec(argv, { env = { REX_BLOCK = ctx.block_id }, timeout = 30 })
+  if r == nil then fail(err) end
+  if not r.ok then fail(trim(r.stderr ~= "" and r.stderr or r.stdout):gsub("^t3p:%s*", "")) end
+end
+
+---------------------------------------------------------------------------
 -- Registering
 ---------------------------------------------------------------------------
 
@@ -422,6 +448,8 @@ action("t3p_tidy", "Tidy Up Work…", "What's stale, unreachable or overdue, wit
   "t3p project case clean stale overdue unreachable", tidy, "Work")
 action("t3p_manage", "Manage Work…", "Describe, tag, park, close or reopen a project or case",
   "t3p project case note describe tag park close reopen severity", manage, "Work")
+action("t3p_manager", "Open Manager…", "Places, threads, today, Tidy Up and the config, in a page beside this pane",
+  "t3p manager gui page dashboard places threads manage edit config kinds", manager, "Work")
 action("t3p_shell", "Open Shell in…", "A shell session in a project's or case's folder",
   "t3p shell terminal session project case folder", shell, "Work")
 

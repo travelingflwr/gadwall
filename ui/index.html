@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>t3p manager</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a control desk for one person's projects and agent threads
+   IDEA a ledger with a mint margin: every place and thread is a line you can open and act on
+   PICTURE the list itself, opened rows showing their controls; today's sections and threads by topic
+   COLOUR white and ink, mint for the bar and the selected line, signal green for actions; night black with mint ink
+   TYPE Space Grotesk for names and headings + Inter for the rest
+   LAYOUT top bar with views and Show in; one column of lines under a toolbar; a sheet for New Thread */
+:root{--bg:#fff;--ink:#0b0b10;--mute:#5b5d63;--line:#e2e4e2;--zone:#f4f5f4;--mint:#b8f5d0;--acc:#00a862;--on-acc:#fff;--warn:#b3261e;--sel:#eafaf2}
+@media (prefers-color-scheme:dark){:root{--bg:#0a0a0b;--ink:#eef2ef;--mute:#9ea7a1;--line:#262a28;--zone:#141716;--mint:#123323;--acc:#b8f5d0;--on-acc:#0a0a0b;--warn:#ff8a80;--sel:#10251a}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,sans-serif}
+h1,h2,h3,.name,.tabs button{font-family:"Space Grotesk",Inter,system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.bar{position:sticky;top:0;z-index:5;background:var(--mint);display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px}
+.bar h1{font-size:20px;margin:0;letter-spacing:-.02em}
+.tabs{display:flex;flex-wrap:wrap;gap:4px}
+.tabs button{border:0;background:transparent;padding:8px 12px;border-radius:999px;font-weight:500;font-size:15px;min-height:40px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.tabs .n{font-family:Inter,sans-serif;font-size:12px;opacity:.7;margin-left:4px}
+.right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.right label{font-size:13px;color:var(--ink)}
+select,input[type=text],input:not([type]),textarea{background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:7px 10px;font-size:15px;min-height:38px}
+.bar select{border-color:transparent}
+.btn{border:1.5px solid var(--ink);background:var(--bg);border-radius:999px;padding:6px 14px;min-height:36px;font-weight:600;font-size:14px;white-space:nowrap}
+.btn:hover{background:var(--zone)}
+.btn.go{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.btn.quiet{border-color:var(--line)}
+.btn:disabled{opacity:.45;cursor:default}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 14px}
+.tools input{flex:1 1 220px}
+.seg{display:flex;flex-wrap:wrap;border:1.5px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{border:0;background:transparent;padding:6px 12px;font-size:14px;min-height:34px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+h2{font-size:22px;letter-spacing:-.02em;margin:22px 0 8px}
+h2:first-child{margin-top:4px}
+h3{font-size:16px;margin:18px 0 4px;color:var(--mute);font-weight:500}
+.lines{border-top:1.5px solid var(--ink)}
+.line{border-bottom:1px solid var(--line)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:baseline;width:100%;text-align:left;background:transparent;border:0;padding:10px 6px}
+.row:hover{background:var(--zone)}
+.line.open>.row{background:var(--sel)}
+.name{font-weight:700;font-size:16px}
+.what{grid-column:1;color:var(--mute);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.facts{grid-row:1;grid-column:2;font-size:13px;color:var(--mute);text-align:right;white-space:nowrap}
+.tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:999px;background:var(--zone);margin-left:6px;font-family:Inter,sans-serif;font-weight:400;color:var(--mute)}
+.tag.warn{background:transparent;border:1px solid var(--warn);color:var(--warn)}
+.tag.acc{background:var(--mint);color:var(--ink)}
+.detail{padding:6px 6px 16px;display:grid;gap:12px;background:var(--sel)}
+.kv{display:grid;grid-template-columns:7em minmax(0,1fr);gap:4px 12px;font-size:14px}
+.kv dt{color:var(--mute)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.acts input{flex:1 1 240px}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 10px;font-size:13px;background:var(--bg)}
+.chip button{border:0;background:transparent;width:24px;height:24px;border-radius:50%}
+.empty{color:var(--mute);padding:20px 6px}
+.note{color:var(--mute);font-size:13px;margin:6px 0}
+.warnbox{border-left:3px solid var(--warn);padding:6px 10px;margin:8px 0;font-size:14px}
+.agent{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--ink);margin-right:6px;font-family:Inter,sans-serif}
+pre{background:var(--zone);padding:12px;border-radius:8px;overflow:auto;font-size:13px}
+textarea{width:100%;min-height:420px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:2}
+.setup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:24px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600;border-bottom:1.5px solid var(--ink)}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:flex-start;justify-content:center;padding:6vh 12px;z-index:10}
+.sheet.on{display:flex}
+.card{background:var(--bg);border-radius:14px;width:min(560px,100%);padding:18px;display:grid;gap:12px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.card h2{margin:0}
+.card label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.card label>*{color:var(--ink)}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:90vw;display:none;z-index:20}
+#toast.err{background:var(--warn);color:#fff}
+#toast.on{display:block}
+.spin{color:var(--mute);padding:20px 6px}
+@media (max-width:700px){.setup{grid-template-columns:minmax(0,1fr)}.facts{grid-row:auto;grid-column:1;text-align:left}.right{margin-left:0}.kv{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>t3p</h1>
+  <nav class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-v="today">Today<span class="n" id="n-today"></span></button>
+    <button role="tab" data-v="places">Places<span class="n" id="n-places"></span></button>
+    <button role="tab" data-v="threads">Threads<span class="n" id="n-threads"></span></button>
+    <button role="tab" data-v="tidy">Tidy Up<span class="n" id="n-tidy"></span></button>
+    <button role="tab" data-v="setup">Setup</button>
+  </nav>
+  <div class="right">
+    <label for="app">Show in</label>
+    <select id="app"><option value="">(don't switch)</option></select>
+    <button class="btn" id="newThread">New Thread</button>
+    <button class="btn quiet" id="refresh" title="Read everything again">Refresh</button>
+  </div>
+</header>
+<main id="view"><p class="spin">Loading…</p></main>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="ntTitle">
+  <form class="card" id="ntForm">
+    <h2 id="ntTitle">New Thread</h2>
+    <label>Topic (a Rex session)
+      <select id="ntTopic"></select>
+    </label>
+    <label id="ntTopicNameWrap" hidden>New topic's name
+      <input id="ntTopicName" placeholder="Admin, Rex, Mac…">
+    </label>
+    <label>Place
+      <select id="ntPlace"></select>
+    </label>
+    <label>Agent
+      <select id="ntAgent"></select>
+    </label>
+    <p class="note" id="ntDirs"></p>
+    <div class="acts"><button type="submit" class="btn go" id="ntStart">Start</button><button type="button" class="btn quiet" id="ntCancel">Cancel</button></div>
+  </form>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const TOKEN = "__T3P_TOKEN__";
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const S = {view: "today", places: null, kinds: [], machines: {}, board: null, check: null, threads: null, topics: null, agents: null,
+  apps: [], open: null, q: "", kind: "", status: "open", reach: false, config: null, doctor: null};
+
+async function api(path, body) {
+  const r = await fetch("/api/" + path, body === undefined ? {headers: {"X-T3P-Token": TOKEN}}
+    : {method: "POST", headers: {"X-T3P-Token": TOKEN, "Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({error: r.statusText}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+let toastT;
+function toast(msg, err) {
+  const t = $("#toast"); t.textContent = msg; t.className = "on" + (err ? " err" : "");
+  clearTimeout(toastT); toastT = setTimeout(() => t.className = "", err ? 7000 : 3500);
+}
+const ago = iso => {
+  if (!iso) return "";
+  const d = (Date.now() - new Date(iso)) / 1000;
+  if (d < 60) return "just now";
+  const u = [[3600, 60, "m"], [172800, 3600, "h"], [5184000, 86400, "d"], [31536000, 2592000, "mo"]];
+  for (const [lim, div, s] of u) if (d < lim) return Math.floor(d / div) + s + " ago";
+  return Math.floor(d / 31536000) + "y ago";
+};
+const placeBy = key => (S.places || []).find(p => p.key === key);
+
+// ---- loading ----
+async function loadPlaces() { const r = await api("places"); S.places = r.places; S.kinds = r.kinds || []; S.machines = r.machines || {}; }
+async function loadBoard() { S.board = await api("board"); }
+async function loadCheck() { S.check = await api("check" + (S.reach ? "?reach=1" : "")); }
+async function loadThreads() { S.threads = await api("threads"); }
+async function loadAll() {
+  const jobs = [loadPlaces(), loadBoard(), loadCheck()].map(p => p.then(render, e => toast(e.message, true)));
+  loadThreads().then(render, e => toast(e.message, true));
+  api("apps").then(a => { S.apps = a; fillApps(); }).catch(() => {});
+  await Promise.all(jobs);
+}
+function fillApps() {
+  const sel = $("#app"), want = sel.value || remembered();
+  sel.innerHTML = '<option value="">(don\'t switch)</option>' + S.apps.map(a => `<option>${esc(a)}</option>`).join("");
+  if (S.apps.includes(want)) sel.value = want;
+}
+function remembered() {
+  const h = new URLSearchParams(location.hash.slice(1)).get("app");
+  if (h) { try { localStorage.setItem("t3p.app", h); } catch (e) {} return h; }
+  try { return localStorage.getItem("t3p.app") || ""; } catch (e) { return ""; }
+}
+$("#app").addEventListener("change", e => { try { localStorage.setItem("t3p.app", e.target.value); } catch (x) {} });
+
+// ---- views ----
+function render() {
+  for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-selected", b.dataset.v === S.view);
+  $("#n-today").textContent = S.board ? S.board.length : "";
+  $("#n-places").textContent = S.places ? S.places.filter(p => p.status === "open").length : "";
+  $("#n-threads").textContent = S.threads ? S.threads.threads.length : "";
+  $("#n-tidy").textContent = S.check ? S.check.length : "";
+  const v = $("#view"), keep = document.activeElement && document.activeElement.id === "q";
+  v.innerHTML = ({today, places, threads, tidy, setup})[S.view]();
+  if (keep) { const q = $("#q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+}
+
+function today() {
+  if (!S.board) return '<p class="spin">Reading today’s board…</p>';
+  if (!S.board.length) return '<h2>Nothing on the board today</h2><p class="note">Nothing overdue, due soon, unfinished or active this week.</p>';
+  let out = "", sec = "";
+  for (const r of S.board) {
+    if (r.section !== sec) { if (sec) out += "</div>"; sec = r.section; out += `<h2>${esc(sec)}</h2><div class="lines">`; }
+    const p = placeBy(r.id);
+    out += `<div class="line"><div class="row" style="cursor:default"><span class="name">${esc(r.title)}</span>
+      <span class="facts"><button class="btn quiet" data-act="place" data-key="${esc(r.id)}">Open</button>
+      <button class="btn go" data-act="thread-in" data-key="${esc(r.id)}">New Thread</button></span>
+      <span class="what">${esc(r.subtitle || "")} · ${esc(r.detail.replace(sec + " · ", ""))}</span></div></div>`;
+  }
+  return out + "</div>";
+}
+
+function places() {
+  if (!S.places) return '<p class="spin">Reading places, git and READMEs…</p>';
+  const q = S.q.toLowerCase();
+  const shown = S.places.filter(p => (!S.kind || p.kind === S.kind) && (S.status === "all" || p.status === S.status)
+    && (!q || [p.name, p.what, p.display, (p.tags || []).join(" "), p.machine].join(" ").toLowerCase().includes(q)));
+  const kinds = S.kinds.length > 1 ? `<div class="seg">${[["", "All"], ...S.kinds.map(k => [k.name, k.plural])].map(([k, l]) =>
+    `<button data-act="kind" data-k="${esc(k)}" aria-pressed="${S.kind === k}">${esc(l)}</button>`).join("")}</div>` : "";
+  const st = `<div class="seg">${["open", "parked", "closed", "all"].map(s =>
+    `<button data-act="status" data-s="${s}" aria-pressed="${S.status === s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join("")}</div>`;
+  let out = `<div class="tools"><input id="q" type="text" placeholder="Filter by name, note, tag or folder" value="${esc(S.q)}">${kinds}${st}</div>`;
+  for (const [m, e] of Object.entries(S.machines)) out += `<div class="warnbox">${esc(m)} couldn’t be reached; its places are from its last list. ${esc(e)}</div>`;
+  if (!shown.length) return out + '<p class="empty">No places match.</p>';
+  return out + '<div class="lines">' + shown.map(placeLine).join("") + "</div>";
+}
+
+function placeLine(p) {
+  const open = S.open === p.key;
+  const badges = (p.status !== "open" ? `<span class="tag">${esc(p.status)}</span>` : "")
+    + (p.overdue ? '<span class="tag warn">overdue</span>' : "") + (p.machine ? `<span class="tag">${esc(p.machine)}</span>` : "")
+    + (p.offline ? '<span class="tag warn">offline</span>' : "");
+  let out = `<div class="line${open ? " open" : ""}"><button class="row" data-act="toggle" data-key="${esc(p.key)}" aria-expanded="${open}">
+    <span class="name">${esc(p.name)}${badges}</span><span class="facts">${esc(p.facts)}</span>
+    <span class="what">${esc(p.what)}${(p.tags || []).length ? " · #" + p.tags.map(esc).join(" #") : ""}</span></button>`;
+  if (open) out += placeDetail(p);
+  return out + "</div>";
+}
+
+function placeDetail(p) {
+  const k = S.kinds.find(k => k.name === p.kind) || {};
+  const g = p.git;
+  const kv = [["Folder", p.display || p.path], ["Kind", p.kind], ["Machine", p.machine || "this one"],
+    ["Git", g ? `${g.branch || "detached"}${g.dirty ? " · " + g.dirty + " changed" : ""}${g.ahead ? " · " + g.ahead + " to push" : ""}${g.behind ? " · " + g.behind + " behind" : ""}` : ""],
+    ["Last thread", p.thread ? p.thread + (p.last ? " · " + ago(p.last) : "") : ""],
+    ["README", p.desc], ["Severity", p.sev ? "Sev " + p.sev : ""], ["Due", p.due ? new Date(p.due).toLocaleString() : ""]]
+    .filter(([, v]) => v).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("");
+  const sevs = (k.severities || []).map(s => `<option value="${s}"${p.sev === s ? " selected" : ""}>Sev ${s}</option>`).join("");
+  return `<div class="detail" data-key="${esc(p.key)}">
+    <dl class="kv">${kv}</dl>
+    <div class="acts"><input id="note" type="text" placeholder="A one-line note: what is this?" value="${esc(p.note || "")}">
+      <button class="btn" data-act="note">Save note</button></div>
+    <div class="acts">${(p.tags || []).map(t => `<span class="chip">#${esc(t)}<button data-act="untag" data-t="${esc(t)}" aria-label="Remove ${esc(t)}">×</button></span>`).join("")}
+      <input id="tag" type="text" placeholder="Add a tag" style="flex:0 1 160px"><button class="btn quiet" data-act="tag">Add</button></div>
+    <div class="acts">
+      ${p.local ? '<button class="btn go" data-act="thread-in">New Thread here</button>' : `<span class="note">Threads on ${esc(p.machine || "that machine")} come with Move Thread.</span>`}
+      ${p.status === "open" ? '<button class="btn" data-act="set" data-c="park">Park</button><button class="btn" data-act="set" data-c="close">Close</button>'
+        : '<button class="btn" data-act="set" data-c="open">Reopen</button>'}
+      ${sevs ? `<select id="sev" aria-label="Severity"><option value="0">No severity</option>${sevs}</select><button class="btn quiet" data-act="sev">Set</button>
+        <button class="btn quiet" data-act="set" data-c="updated">I’ve just sent an update</button>` : ""}
+    </div></div>`;
+}
+
+function threads() {
+  if (!S.threads) return '<p class="spin">Asking each Rex host what’s running (hosts that don’t answer take up to 20s)…</p>';
+  const {threads: ts, warnings} = S.threads;
+  let out = (warnings || []).map(w => `<div class="warnbox">${esc(w)}</div>`).join("");
+  if (!ts.length) return out + '<h2>No agent threads are running in Rex tabs</h2><p class="note">Start one with New Thread.</p>';
+  const groups = {};
+  for (const t of ts) (groups[t.machine] ??= {}, groups[t.machine][t.topic] ??= []).push(t);
+  for (const [m, topics] of Object.entries(groups)) {
+    out += `<h2>${esc(m)}</h2>`;
+    for (const [topic, list] of Object.entries(topics)) {
+      out += `<h3>${esc(topic)}</h3><div class="lines">` + list.map(t => `<div class="line"><div class="row" style="cursor:default">
+        <span class="name"><span class="agent">${esc(t.agent.replace("-code", ""))}</span>${esc(t.title || (t.cwd || "").split("/").pop() || t.tab)}</span>
+        <span class="facts">${esc(ago(t.updated))}${t.messages ? " · " + t.messages + " messages" : ""}
+          <button class="btn quiet" data-act="go" data-i="${ts.indexOf(t)}">Show</button></span>
+        <span class="what">${esc(t.cwd || "")}</span></div></div>`).join("") + "</div>";
+    }
+  }
+  return out;
+}
+
+function tidy() {
+  if (!S.check) return '<p class="spin">Looking for what needs tidying…</p>';
+  let out = `<div class="tools"><label class="note"><input type="checkbox" id="reach" ${S.reach ? "checked" : ""}> Also check tracked shares (slower)</label></div>`;
+  if (!S.check.length) return out + '<h2>Nothing to tidy up</h2>';
+  return out + '<div class="lines">' + S.check.map((f, i) => `<div class="line"><div class="row" style="cursor:default">
+    <span class="name">${esc(f.name)}<span class="tag${f.check === "overdue" ? " warn" : ""}">${esc(f.check)}</span></span>
+    <span class="facts">${f.fixes.map(x => `<button class="btn quiet" data-act="fix" data-i="${i}" data-fix="${esc(x.id)}" title="${esc(x.title)}">${esc(x.title.split(" (")[0])}</button>`).join(" ")}</span>
+    <span class="what">${esc(f.text)}</span></div></div>`).join("") + "</div>";
+}
+
+function setup() {
+  const kinds = S.kinds.length ? `<table><thead><tr><th>Kind</th><th>Where</th><th>New ones</th><th>Due dates</th></tr></thead><tbody>${S.kinds.map(k =>
+    `<tr><td>${esc(k.plural)}</td><td>${esc(k.host)}</td><td>${k.create ? "from a template" : "—"}</td><td>${k.severities ? "Sev " + k.severities.join(", ") : "—"}</td></tr>`).join("")}</tbody></table>` : '<p class="spin">…</p>';
+  const cfg = S.config ? `<p class="note">${esc(S.config.path)}. Saving checks it first and keeps the old one as config.toml.bak.</p>
+    <textarea id="cfg" spellcheck="false">${esc(S.config.text)}</textarea>
+    <div class="acts"><button class="btn go" data-act="savecfg">Save config</button><button class="btn quiet" data-act="loadcfg">Revert</button></div>` : '<p class="spin">Reading the config…</p>';
+  const doc = S.doctor ? `<pre>${esc(S.doctor.text)}</pre>` : '<p class="note">Checks rex, atuin, each kind’s folders and each machine.</p>';
+  return `<div class="setup"><div><h2>Kinds</h2>${kinds}<h2>Health</h2><div class="acts"><button class="btn" data-act="doctor">Run the check</button></div>${doc}</div>
+    <div><h2>Config: kinds and machines</h2>${cfg}</div></div>`;
+}
+
+// ---- actions ----
+async function change(args, msg) {
+  try {
+    const r = await api("do", {args});
+    if (msg !== null) toast(msg || (typeof r.out === "string" && r.out) || "Saved");
+    await Promise.all([loadPlaces(), loadBoard(), loadCheck()]);
+    render();
+    return r.out;
+  } catch (e) { toast(e.message, true); }
+}
+
+async function show(t) {
+  const app = $("#app").value;
+  if (!app) return toast("Pick an app under Show in", true);
+  try { await api("go", {host: t.host, session: t.session_id, window: t.window_id, app}); toast("Showing it in " + app); }
+  catch (e) { toast(e.message, true); }
+}
+
+// New Thread: topics and agents are asked for once per opening.
+let nt = {};
+async function newThread(key) {
+  nt = {key, dirs: []};
+  try {
+    const [topics, agents] = await Promise.all([api("topics"), S.agents || api("agents")]);
+    S.agents = agents;
+    $("#ntTopic").innerHTML = topics.map(t => `<option value="${esc(t.id)}">${esc(t.title)}${t.subtitle ? " (" + esc(t.subtitle.toLowerCase()) + ")" : ""}</option>`).join("")
+      + '<option value="">New topic…</option>';
+    $("#ntAgent").innerHTML = agents.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join("");
+    const locals = (S.places || []).filter(p => p.local && p.status === "open");
+    if (key) {
+      const r = await api("do", {args: ["resolve", key]});
+      const res = r.out;
+      if (res.machine) return toast(res.name + " is on " + res.machine + ". Threads there come with Move Thread", true);
+      if (res.host && res.host !== "local") return toast("Threads in " + res.host + " aren't supported yet", true);
+      nt.dirs = res.dirs || [];
+      $("#ntPlace").innerHTML = `<option value="${esc(res.path)}">${esc(res.name)} · ${esc(res.display)}</option>`;
+      $("#ntDirs").textContent = nt.dirs.length ? "The agent also gets: " + nt.dirs.join(", ") : (res.skipped || []).length ? "Couldn’t reach: " + res.skipped.join(", ") : "";
+    } else {
+      $("#ntPlace").innerHTML = locals.map(p => `<option value="${esc(p.path)}">${esc(p.name)} · ${esc(p.display)}</option>`).join("");
+      $("#ntDirs").textContent = "";
+    }
+    topicChanged();
+    $("#sheet").className = "sheet on";
+    $("#ntTopic").focus();
+  } catch (e) { toast(e.message, true); }
+}
+function topicChanged() { $("#ntTopicNameWrap").hidden = $("#ntTopic").value !== ""; }
+$("#ntTopic").addEventListener("change", topicChanged);
+const closeSheet = () => $("#sheet").className = "sheet";
+$("#ntCancel").addEventListener("click", closeSheet);
+$("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
+$("#ntForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const session = $("#ntTopic").value, topic = $("#ntTopicName").value.trim();
+  if (!session && !topic) return toast("Name the new topic", true);
+  if (!$("#ntPlace").value) return toast("Pick a place", true);
+  $("#ntStart").disabled = true;
+  try {
+    const r = await api("thread", {session, topic, dir: $("#ntPlace").value, agent: $("#ntAgent").value, dirs: nt.dirs, app: $("#app").value});
+    closeSheet();
+    toast(r.warning || "Started in " + (r.thread.topic || topic));
+    setTimeout(() => loadThreads().then(render), 1500);
+  } catch (err) { toast(err.message, true); }
+  $("#ntStart").disabled = false;
+});
+
+$("#tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  S.view = b.dataset.v; history.replaceState(null, "", "#" + S.view); render();
+  if (S.view === "setup" && !S.config) api("config").then(c => { S.config = c; render(); });
+});
+$("#newThread").addEventListener("click", () => newThread(null));
+$("#refresh").addEventListener("click", () => { S.threads = null; render(); loadAll(); });
+
+$("#view").addEventListener("input", e => { if (e.target.id === "q") { S.q = e.target.value; render(); } });
+$("#view").addEventListener("change", e => { if (e.target.id === "reach") { S.reach = e.target.checked; S.check = null; render(); loadCheck().then(render); } });
+$("#view").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  if (e.target.id === "note") $('[data-act="note"]').click();
+  if (e.target.id === "tag") $('[data-act="tag"]').click();
+});
+$("#view").addEventListener("click", async e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const key = b.dataset.key || b.closest(".detail")?.dataset.key;
+  switch (b.dataset.act) {
+    case "toggle": S.open = S.open === key ? null : key; render(); break;
+    case "kind": S.kind = b.dataset.k; render(); break;
+    case "status": S.status = b.dataset.s; render(); break;
+    case "place": S.view = "places"; S.open = key; S.status = "all"; S.q = ""; render(); break;
+    case "thread-in": newThread(key); break;
+    case "note": {
+      const v = $("#note").value.trim();
+      await change(v ? ["note", key, "--", v] : ["note", key, "--clear"], v ? "Note saved" : "Note cleared"); break;
+    }
+    case "tag": { const v = $("#tag").value.trim().replace(/^#/, ""); if (v) await change(["tag", key, "--", "+" + v], "Tagged #" + v); break; }
+    case "untag": await change(["tag", key, "--", "-" + b.dataset.t], "Removed #" + b.dataset.t); break;
+    case "set": await change([b.dataset.c, key], {park: "Parked", open: "Reopened", updated: "The next update is due from now"}[b.dataset.c]); break;
+    case "sev": await change(["sev", key, $("#sev").value], "Severity set"); break;
+    case "fix": {
+      const f = S.check[+b.dataset.i], fix = b.dataset.fix;
+      await change(fix === "ignore" ? ["ignore", f.key, f.check] : [fix, f.key]); break;
+    }
+    case "go": show(S.threads.threads[+b.dataset.i]); break;
+    case "doctor": S.doctor = {text: "Checking…"}; render(); S.doctor = await api("doctor").catch(err => ({text: err.message})); render(); break;
+    case "loadcfg": S.config = await api("config"); render(); toast("Reverted"); break;
+    case "savecfg":
+      try { await api("config", {text: $("#cfg").value}); S.config.text = $("#cfg").value; toast("Config saved"); loadAll(); }
+      catch (err) { toast(err.message, true); }
+      break;
+  }
+});
+
+S.view = ["today", "places", "threads", "tidy", "setup"].find(v => location.hash.includes(v)) || "today";
+render();
+loadAll();
+}
+</script>
+</body>
+</html>

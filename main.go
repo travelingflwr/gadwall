@@ -41,6 +41,8 @@ const usage = `t3p: your work, by kind, and the agent threads on it.
                                          a tab in that topic's session, running the agent there
   t3p threads topics [--current S] | places | agents   New Thread's choices, as palette rows
   t3p threads go --client APP --session S [--window W] [--host H]   show one in a Rex app
+  t3p ui [--below] [--app APP]           the manager: everything above in a page, in a pane beside this one
+  t3p serve [--addr HOST:PORT]           the manager's server (127.0.0.1:7357); t3p ui starts it
   t3p config [init]                      where the config is; init writes an example
   t3p doctor                             check the setup, and each machine's
   t3p export                             this machine's own places, for another t3p
@@ -153,6 +155,12 @@ func run(argv []string) error {
 	}
 	if cmd == "threads" {
 		return threadsCmd(rest)
+	}
+	if cmd == "serve" {
+		return serveCmd(rest)
+	}
+	if cmd == "ui" {
+		return uiCmd(rest)
 	}
 	e, err := setup()
 	if err != nil {
