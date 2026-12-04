@@ -64,9 +64,9 @@ func runProcess(timeout time.Duration, argv ...string) (string, error) {
 		return out.String(), fmt.Errorf("%s: timed out after %s", filepath.Base(argv[0]), timeout)
 	}
 	if err != nil {
-		msg := firstLine(errb.String())
+		msg := errText(errb.String())
 		if msg == "" {
-			msg = firstLine(out.String())
+			msg = errText(out.String())
 		}
 		if msg == "" {
 			msg = err.Error()
@@ -74,6 +74,23 @@ func runProcess(timeout time.Duration, argv ...string) (string, error) {
 		return out.String(), errors.New(msg)
 	}
 	return out.String(), nil
+}
+
+// errText is a command's error on one line. When the first line ends with
+// a colon its reason is further down (rex puts each attempt on its own
+// line), so the end of the last line is added: "… could not be reached:
+// no such host".
+func errText(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	first := strings.TrimSpace(strings.TrimPrefix(lines[0], "Error: "))
+	if strings.HasSuffix(first, ":") && len(lines) > 1 {
+		last := strings.TrimSpace(lines[len(lines)-1])
+		if i := strings.LastIndex(last, ": "); i >= 0 && i+2 < len(last) {
+			last = last[i+2:]
+		}
+		first += " " + last
+	}
+	return first
 }
 
 func firstLine(s string) string {

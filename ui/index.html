@@ -167,7 +167,7 @@ async function loadAll() {
   const jobs = [loadPlaces(), loadBoard(), loadCheck()].map(p => p.then(render, e => toast(e.message, true)));
   loadThreads().then(render, e => toast(e.message, true));
   loadThreadTidy();
-  api("apps").then(a => { S.apps = a; fillApps(); }).catch(() => {});
+  api("apps").then(a => { S.apps = a.apps; S.lastApp = a.last; fillApps(); }).catch(() => {});
   await Promise.all(jobs);
 }
 function fillApps() {
@@ -175,12 +175,12 @@ function fillApps() {
   sel.innerHTML = '<option value="">(don\'t switch)</option>' + S.apps.map(a => `<option>${esc(a)}</option>`).join("");
   if (S.apps.includes(want)) sel.value = want;
 }
+// The app opened from (#app= in the address), else the one last chosen,
+// which gad keeps: a Ladybird pane's storage is thrown away when it closes.
 function remembered() {
-  const h = new URLSearchParams(location.hash.slice(1)).get("app");
-  if (h) { try { localStorage.setItem("gad.app", h); } catch (e) {} return h; }
-  try { return localStorage.getItem("gad.app") || ""; } catch (e) { return ""; }
+  return new URLSearchParams(location.hash.slice(1)).get("app") || S.lastApp || "";
 }
-$("#app").addEventListener("change", e => { try { localStorage.setItem("gad.app", e.target.value); } catch (x) {} });
+$("#app").addEventListener("change", e => api("app", {app: e.target.value}).catch(() => {}));
 
 // ---- views ----
 function render() {

@@ -50,6 +50,9 @@ var changes = map[string]int{
 	"ignore": 2, "resolve": 1, "new": 2, "mkdir": 2,
 }
 
+// lastShowIn is the store key for the app last chosen under Show in.
+const lastShowIn = "ui:app"
+
 func serveCmd(rest []string) error {
 	a := parseArgs(rest)
 	addr := orDefault(a.flags["addr"], defaultAddr)
@@ -204,7 +207,13 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, machineRows(cfg), nil)
 	case "apps":
-		reply(w, rexApps(), nil)
+		// The Rex apps, and the one last chosen under Show in: a Ladybird
+		// pane forgets everything, so gad keeps it.
+		last := ""
+		if st, err := loadStore(); err == nil {
+			last = st.Last[lastShowIn]
+		}
+		reply(w, map[string]any{"apps": rexApps(), "last": last}, nil)
 	case "config":
 		text, _ := os.ReadFile(configPath())
 		if len(text) == 0 {
@@ -288,6 +297,13 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 		reply(w, map[string]any{"thread": t}, nil)
 	case "go":
 		reply(w, map[string]bool{"ok": true}, goTo(body.Host, body.App, body.Session, body.Window))
+	case "app":
+		st, err := loadStore()
+		if err == nil {
+			st.Last[lastShowIn] = body.App
+			err = st.save()
+		}
+		reply(w, map[string]bool{"ok": true}, err)
 	case "archive":
 		// Close a thread's tab; the conversation stays.
 		reply(w, map[string]bool{"ok": true}, closeTab(body.Host, body.Session, body.Window))
@@ -402,11 +418,16 @@ func rexApps() []string {
 // uiCmd opens the manager in a Ladybird pane beside this one, starting the
 // server first if it isn't running.
 func uiCmd(rest []string) error {
-	a := parseArgs(rest, "below")
+	a := parseArgs(rest, "below", "print")
 	addr := orDefault(a.flags["addr"], defaultAddr)
 	url := "http://" + addr + "/"
 	if app := a.flags["app"]; app != "" {
 		url += "#app=" + app
+		// Opened from an app: that's where to show things from now on too.
+		if st, err := loadStore(); err == nil {
+			st.Last[lastShowIn] = app
+			st.save()
+		}
 	}
 	if !answering(addr) {
 		self, err := os.Executable()

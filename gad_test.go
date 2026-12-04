@@ -635,3 +635,13 @@ func TestTidyThreads(t *testing.T) {
 		t.Fatalf("got %v, want %s", checks, want)
 	}
 }
+
+func TestErrTextKeepsTheReason(t *testing.T) {
+	got := errText("Error: host Eider could not be reached:\n  probing https://eider:7297: dial tcp 10.0.0.5:7297: connect: connection refused\n")
+	if got != "host Eider could not be reached: connection refused" {
+		t.Fatal(got)
+	}
+	if errText("plain failure\nmore") != "plain failure" {
+		t.Fatal("one line stays one line")
+	}
+}
