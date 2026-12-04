@@ -793,7 +793,17 @@ func TestSurfaceHidesAndReacts(t *testing.T) {
 	if !stillHandled(h, Card{ID: "rex:a", Picked: true}, now) {
 		t.Error("a pick stays handled")
 	}
-	if kb, err := readKB(); err != nil || !strings.Contains(kb, `name="SKILL.md"`) || strings.Index(kb, "SKILL.md") > strings.Index(kb, "about.md") {
+	if kb, err := readKB(SurfaceTopic{Name: "Rex", Key: "rex", Look: "rex"}); err != nil || !strings.Contains(kb, `name="SKILL.md"`) || strings.Index(kb, "SKILL.md") > strings.Index(kb, "about.md") {
 		t.Errorf("kb %v", err)
+	}
+}
+
+func TestSurfaceTopics(t *testing.T) {
+	ts := SurfaceConfig{Rex: true, Topics: []SurfaceTopic{{Name: "Post-quantum cryptography"}, {Name: "Sports cars", Every: "1d"}}}.topics()
+	if len(ts) != 3 || ts[0].Key != "rex" || ts[1].Key != "post-quantum-cryptography" || ts[1].Look != "web" || ts[1].Every != "12h" || ts[2].Model != "sonnet" {
+		t.Errorf("topics %+v", ts)
+	}
+	if !strings.Contains(kbDefaults(ts[1])["about.md"], "FIPS 203") || !strings.Contains(kbDefaults(ts[2])["SKILL.md"], "Sports cars") {
+		t.Error("topic defaults")
 	}
 }

@@ -29,12 +29,52 @@ import (
 type SurfaceConfig struct {
 	Places   []SurfacePlace `toml:"place"`
 	Airports []string       `toml:"airports"`
-	Rex      bool           `toml:"rex"`       // Claude picks from the Rex community
+	Topics   []SurfaceTopic `toml:"topic"`     // topics Claude picks for
+	Rex      bool           `toml:"rex"`       // shorthand for a Rex topic
 	RexEvery string         `toml:"rex_every"` // default 3h
 	// The model that picks; default sonnet. What it knows and how it judges
 	// is in the knowledge folder (gad surface kb), so a smaller model can
 	// take over once its picks match.
 	Model string `toml:"model"`
+}
+
+// A topic Claude looks into on a schedule and picks from, guided by its
+// knowledge folder (gad surface kb <key>).
+type SurfaceTopic struct {
+	Name  string `toml:"name"`  // "Post-quantum cryptography"
+	Key   string `toml:"key"`   // its folder and source name; default from name
+	Every string `toml:"every"` // default 12h
+	Model string `toml:"model"` // default the [surface] model, then sonnet
+	Look  string `toml:"look"`  // web (search the web, the default) or rex (the Rex community server)
+}
+
+var nonWord = regexp.MustCompile(`[^a-z0-9]+`)
+
+// topics are the configured topics, Rex first if rex = true, with defaults filled.
+func (sc SurfaceConfig) topics() []SurfaceTopic {
+	var out []SurfaceTopic
+	if sc.Rex {
+		out = append(out, SurfaceTopic{Name: "Rex", Key: "rex", Every: orDefault(sc.RexEvery, "3h"), Look: "rex"})
+	}
+	for _, t := range sc.Topics {
+		if strings.TrimSpace(t.Name) == "" {
+			continue
+		}
+		if t.Key == "" {
+			t.Key = strings.Trim(nonWord.ReplaceAllString(strings.ToLower(t.Name), "-"), "-")
+		}
+		if t.Look == "" {
+			t.Look = "web"
+		}
+		if t.Every == "" {
+			t.Every = "12h"
+		}
+		out = append(out, t)
+	}
+	for i := range out {
+		out[i].Model = orDefault(out[i].Model, orDefault(sc.Model, "sonnet"))
+	}
+	return out
 }
 
 type SurfacePlace struct {
@@ -69,6 +109,7 @@ type sourceState struct {
 	Err     string    `json:"error,omitempty"`
 	Note    string    `json:"note,omitempty"` // Claude's word on its last look
 	Running bool      `json:"running"`
+	Picked  bool      `json:"picked"` // Claude picks this source's cards
 	Cards   []Card    `json:"cards"`
 }
 
@@ -94,6 +135,7 @@ type Reaction struct {
 type source struct {
 	name, topic, label string
 	every              time.Duration
+	picked             bool
 	run                func(ctx context.Context, sf *surfacer, prev *sourceState) ([]Card, string, error)
 }
 
@@ -104,7 +146,7 @@ func surfaceSources(cfg *Config) []source {
 	var out []source
 	for _, p := range sc.Places {
 		p := p
-		out = append(out, source{"weather:" + p.Name, "Weather", p.Name, 30 * time.Minute,
+		out = append(out, source{"weather:" + p.Name, "Weather", p.Name, 30 * time.Minute, false,
 			func(ctx context.Context, sf *surfacer, _ *sourceState) ([]Card, string, error) {
 				return weatherCards(ctx, sf, p)
 			}})
@@ -115,23 +157,28 @@ func surfaceSources(cfg *Config) []source {
 			ids[i] = icao(a)
 		}
 		out = append(out,
-			source{"metar", "Aviation", "Airport reports", 15 * time.Minute,
+			source{"metar", "Aviation", "Airport reports", 15 * time.Minute, false,
 				func(ctx context.Context, _ *surfacer, _ *sourceState) ([]Card, string, error) {
 					return metarCards(ctx, ids)
 				}},
-			source{"taf", "Aviation", "Airport forecasts", time.Hour,
+			source{"taf", "Aviation", "Airport forecasts", time.Hour, false,
 				func(ctx context.Context, _ *surfacer, _ *sourceState) ([]Card, string, error) {
 					return tafCards(ctx, ids)
 				}})
 	}
-	if sc.Rex {
-		every, err := parseDuration(orDefault(sc.RexEvery, "3h"))
+	for _, t := range sc.topics() {
+		t := t
+		every, err := parseDuration(t.Every)
 		if err != nil || every < 30*time.Minute {
-			every = 3 * time.Hour
+			every = 12 * time.Hour
 		}
-		out = append(out, source{"rex", "Rex", "Claude, reading the Rex community", every,
+		label := "Claude, searching the web"
+		if t.Look == "rex" {
+			label = "Claude, reading the Rex community"
+		}
+		out = append(out, source{t.Key, t.Name, label, every, true,
 			func(ctx context.Context, sf *surfacer, prev *sourceState) ([]Card, string, error) {
-				return rexPicks(ctx, sf, prev)
+				return picks(ctx, sf, t, prev)
 			}})
 	}
 	return out
@@ -176,7 +223,7 @@ func newSurfacer(cfg *Config) *surfacer {
 			st = &sourceState{Name: s.name}
 			sf.f.Sources[s.name] = st
 		}
-		st.Topic, st.Label, st.Every, st.Running = s.topic, s.label, s.every.String(), false
+		st.Topic, st.Label, st.Every, st.Running, st.Picked = s.topic, s.label, s.every.String(), false, s.picked
 	}
 	for name := range sf.f.Sources {
 		if !keep[name] {
@@ -244,7 +291,7 @@ func (sf *surfacer) checkNow(name string) error {
 
 func (sf *surfacer) check(s source) {
 	timeout := 2 * time.Minute
-	if s.name == "rex" {
+	if s.picked {
 		timeout = 10 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -692,13 +739,13 @@ func tafCards(ctx context.Context, ids []string) ([]Card, string, error) {
 	return cards, "", nil
 }
 
-// ---- Rex: Claude picks ----
+// ---- topics: Claude picks ----
 
 // The knowledge folder: Markdown files, written like a skill, that tell the
 // picker its job, about Amy, and what earlier reactions taught. Tuning is
 // editing these; the code only adds the date, the last picks and the latest
 // reactions.
-func rexKB() string { return filepath.Join(configDir(), "surface", "rex") }
+func kbDir(key string) string { return filepath.Join(configDir(), "surface", key) }
 
 var rexKBDefaults = map[string]string{
 	"SKILL.md": `---
@@ -749,12 +796,71 @@ She has filed feedback herself and cares about the iPad experience, multi-host, 
 `,
 }
 
-// readKB makes the folder with its defaults if it's missing, and returns its
-// Markdown files, SKILL.md first.
-func readKB() (string, error) {
-	dir := rexKB()
+// webSkill is the job for a topic Claude searches the web for.
+func webSkill(t SurfaceTopic) string {
+	return `---
+name: ` + t.Key + `-surface
+description: Pick what's new in ` + t.Name + ` that's worth bringing to Amy's Surface, and say why.
+---
+
+# Picking ` + t.Name + ` items for the Surface
+
+You choose what goes on Amy's Surface: a page that brings up what's worth her attention without being asked. This job is ` + t.Name + `. Read about.md for what she cares about here and lessons.md for what her reactions have taught.
+
+## Looking
+
+Search the web for what's new since the last look (on the first look, the last 14 days). Prefer primary sources: the organization's own announcement, the paper, the maker's release. Read an item before you pick it; don't pick from a headline.
+
+## Choosing
+
+At most 5 items, and fewer is fine: returning none is better than filler. This topic is also where she tunes how much you hold back, so pick only what you'd bet she wants, and say in why what makes it hers. Mark opinion and controversy as such, with who disagrees.
+
+## Writing a card
+
+- **title:** short and plain.
+- **body:** two or three sentences: what happened and what it means.
+- **why:** the specific reason it's for her.
+- **level:** alert only for something that needs action soon; notice for worth reading today; info otherwise.
+- **link:** only links you actually opened; never build one.
+- **key:** stable: keep the same key for an item shown before.
+
+In note, say in one sentence what you looked at and how much you passed over.
+`
+}
+
+var topicAbout = map[string]string{
+	"post-quantum-cryptography": `# About Amy and post-quantum cryptography
+
+Amy follows NIST's push to post-quantum cryptography: the standards (FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA, the FN-DSA (Falcon) draft, HQC as a backup KEM), the transition timeline in NIST IR 8547 (deprecating RSA and elliptic-curve algorithms, then disallowing them), CNSA 2.0, and how the move is going in practice: TLS hybrid key exchange, browsers, OpenSSH, cloud providers, HSMs and certificates.
+
+She's technical and reads security news. She expects some of this to be boring (comment periods, minor revisions) and some controversial (hybrid versus pure PQC, timelines, NSA's role, performance and key sizes). Both are useful for tuning: say plainly which an item is.
+`,
+	"sports-cars": `# About Amy and sports cars
+
+A general interest: new models and reveals, notable reviews and comparisons, racing tech that reaches road cars, the shift to hybrid and electric performance, and the occasional remarkable sale or restoration. No particular make yet; lessons.md will narrow it down as she reacts.
+
+She lives in Arizona and likes driving and the outdoors; she also follows aviation, so engineering stories land well.
+`,
+}
+
+// kbDefaults are the files a topic's folder starts with.
+func kbDefaults(t SurfaceTopic) map[string]string {
+	if t.Look == "rex" {
+		return rexKBDefaults
+	}
+	about := topicAbout[t.Key]
+	if about == "" {
+		about = "# About Amy and " + t.Name + "\n\n(What she cares about here; edit this.)\n"
+	}
+	return map[string]string{"SKILL.md": webSkill(t), "about.md": about, "lessons.md": rexKBDefaults["lessons.md"]}
+}
+
+// readKB makes a topic's folder with its defaults if it's missing, and
+// returns its Markdown files, SKILL.md first.
+func readKB(t SurfaceTopic) (string, error) {
+	dir := kbDir(t.Key)
 	os.MkdirAll(dir, 0o755)
-	for name, text := range rexKBDefaults {
+	for name, text := range kbDefaults(t) {
 		p := filepath.Join(dir, name)
 		if _, err := os.Stat(p); os.IsNotExist(err) {
 			os.WriteFile(p, []byte(text), 0o644)
@@ -786,14 +892,14 @@ var rexSchema = `{"type":"object","properties":{"cards":{"type":"array","maxItem
 	`"date":{"type":"string","description":"ISO date of the item"}},"required":["key","title","body","why","level"]}},` +
 	`"note":{"type":"string"}},"required":["cards","note"]}`
 
-func rexPicks(ctx context.Context, sf *surfacer, prev *sourceState) ([]Card, string, error) {
-	kb, err := readKB()
+func picks(ctx context.Context, sf *surfacer, t SurfaceTopic, prev *sourceState) ([]Card, string, error) {
+	kb, err := readKB(t)
 	if err != nil {
 		return nil, "", err
 	}
 	var reacts []Reaction
-	for _, r := range readReactions(60) {
-		if r.Topic == "Rex" {
+	for _, r := range readReactions(200) {
+		if r.Topic == t.Name {
 			reacts = append(reacts, r)
 		}
 	}
@@ -803,25 +909,32 @@ func rexPicks(ctx context.Context, sf *surfacer, prev *sourceState) ([]Card, str
 	if !prev.Checked.IsZero() {
 		since = "The last look was " + prev.Checked.Format(time.RFC3339) + "."
 	}
+	extra := ""
+	if t.Look == "rex" {
+		extra = "The Rex versions she runs right now (judge every release against these: a change in a version she already has isn't news, and her setup working on it is the proof):\n" + rexVersions(sf.cfg) + "\n\n"
+	}
 	prompt := fmt.Sprintf(`Today is %s. %s
 
-The Rex versions she runs right now (judge every release against these: a change in a version she already has isn't news, and her setup working on it is the proof):
-%s
-
-Your knowledge folder (follow SKILL.md):
+%sYour knowledge folder (follow SKILL.md):
 
 %s
 What you showed last time (keep, update or drop each):
 %s
 
-Her latest reactions to Rex cards (useful; less = less of this; not = not this):
+Her latest reactions to %s cards (useful; less = less of this; not = not this):
 %s
-`, time.Now().Format("Monday 2006-01-02"), since, rexVersions(sf.cfg), kb, prevJSON, reactJSON)
+`, time.Now().Format("Monday 2006-01-02"), since, extra, kb, prevJSON, t.Name, reactJSON)
 
-	model := orDefault(sf.cfg.Surface.Model, "sonnet")
-	mcp := `{"mcpServers":{"superlogical":{"type":"http","url":"https://www.superlogical.com/rex/community-mcp"}}}`
-	cmd := exec.CommandContext(ctx, "claude", "-p", "--model", model, "--tools", "",
-		"--strict-mcp-config", "--mcp-config", mcp, "--allowedTools", "mcp__superlogical",
+	model := t.Model
+	// Only the tools the look needs: the Rex community server, or web search
+	// and fetch. Nothing that runs commands or touches files.
+	mcp, tools, allowed := `{"mcpServers":{}}`, "WebSearch,WebFetch", "WebSearch,WebFetch"
+	if t.Look == "rex" {
+		mcp = `{"mcpServers":{"superlogical":{"type":"http","url":"https://www.superlogical.com/rex/community-mcp"}}}`
+		tools, allowed = "", "mcp__superlogical"
+	}
+	cmd := exec.CommandContext(ctx, "claude", "-p", "--model", model, "--tools", tools,
+		"--strict-mcp-config", "--mcp-config", mcp, "--allowedTools", allowed,
 		"--no-session-persistence", "--output-format", "json", "--json-schema", rexSchema,
 		"--max-budget-usd", "1")
 	cmd.Dir = surfaceDir()
@@ -865,7 +978,7 @@ Her latest reactions to Rex cards (useful; less = less of this; not = not this):
 	if err := json.Unmarshal(raw, &picked); err != nil {
 		return nil, "", fmt.Errorf("claude's picks didn't parse: %v", err)
 	}
-	logRun("rex", model, res.Cost, len(picked.Cards), picked.Note)
+	logRun(t.Key, model, res.Cost, len(picked.Cards), picked.Note)
 	var cards []Card
 	for _, p := range picked.Cards {
 		if p.Key == "" || p.Title == "" {
@@ -885,7 +998,7 @@ Her latest reactions to Rex cards (useful; less = less of this; not = not this):
 		if !strings.HasPrefix(link, "https://") {
 			link = ""
 		}
-		cards = append(cards, Card{ID: "rex:" + p.Key, Title: p.Title, Body: p.Body, Why: p.Why,
+		cards = append(cards, Card{ID: t.Key + ":" + p.Key, Title: p.Title, Body: p.Body, Why: p.Why,
 			Link: link, Level: level, At: at, Picked: true})
 	}
 	return cards, picked.Note, nil
@@ -936,10 +1049,19 @@ func logRun(source, model string, cost float64, n int, note string) {
 func surfaceCmd(rest []string) error {
 	a := parseArgs(rest, "json")
 	if len(a.pos) > 0 && a.pos[0] == "kb" {
-		if _, err := readKB(); err != nil {
+		cfg, err := loadConfig()
+		if err != nil {
 			return err
 		}
-		fmt.Println(rexKB())
+		for _, t := range cfg.Surface.topics() {
+			if len(a.pos) > 1 && a.pos[1] != t.Key && !strings.EqualFold(a.pos[1], t.Name) {
+				continue
+			}
+			if _, err := readKB(t); err != nil {
+				return err
+			}
+			fmt.Printf("%-28s %s\n", t.Name, kbDir(t.Key))
+		}
 		return nil
 	}
 	if len(a.pos) > 0 && a.pos[0] == "open" {

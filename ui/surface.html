@@ -183,7 +183,10 @@ function srcHTML(src) {
 
 function render() {
   if (!V) return;
-  const topics = [["Picked for you", s => s.topic === "Rex"], ["Weather", s => s.topic === "Weather"], ["Aviation", s => s.topic === "Aviation"]];
+  // Each topic Claude picks for gets its own section, then the plain feeds.
+  const pickedTopics = [...new Set(V.sources.filter(s => s.picked).map(s => s.topic))];
+  const topics = [...pickedTopics.map(t => [t, s => s.picked && s.topic === t]),
+    ["Weather", s => !s.picked && s.topic === "Weather"], ["Aviation", s => !s.picked && s.topic === "Aviation"]];
   const order = {alert: 0, notice: 1, info: 2};
   let html = "";
   for (const [name, pick] of topics) {
