@@ -30,6 +30,7 @@ const usage = `gad (Gadwall): your work, by kind, and the agent threads on it.
   gad tag <place> +tag -tag …
   gad park | open | close <place>        close: out of the picker. Nothing is ever deleted
   gad done <place>                       a chore is done; it comes back when it is due again
+  gad every <place> <30d|default>        how often this chore comes back
   gad sev <place> <N>                    a severity, for kinds with a cadence
   gad updated <place>                    you just sent an update: the next one is due from now
   gad check [--json] [--reach]           what needs tidying up (--reach also checks shares)
@@ -46,6 +47,7 @@ const usage = `gad (Gadwall): your work, by kind, and the agent threads on it.
   gad threads close --session S --window W [--host H]   close a thread's tab; the conversation stays
   gad threads machines                   where a thread can go, as palette rows
   gad threads resume --conv ID --dir DIR (--session ID | --topic NAME)   pick a conversation back up in a new tab
+  gad life [--root ~/Life]               set up the life areas: kinds, folders and templates
   gad talks <place> [--json|--rows]      every conversation captured in a place's folder, newest first
   gad think                              the quiet places (Dreaming), most recently talked about first, as palette rows
   gad threads tidy [--json|--rows]       tabs worth archiving: a conversation open twice, a closed or parked place, quiet ones
@@ -166,6 +168,9 @@ func run(argv []string) error {
 	}
 	if cmd == "serve" {
 		return serveCmd(rest)
+	}
+	if cmd == "life" {
+		return lifeCmd(rest)
 	}
 	if cmd == "talks" {
 		return talksCmd(rest)
@@ -388,6 +393,23 @@ func run(argv []string) error {
 			return err
 		})
 
+	case "every":
+		if err := need(2, "<place> <30d|default>"); err != nil {
+			return err
+		}
+		v := a.pos[1]
+		if v != "default" {
+			if _, err := parseDuration(v); err != nil {
+				return fmt.Errorf("every: %w", err)
+			}
+		}
+		return mutate(func(ix *Index, p *Place) error {
+			if p.kind == nil || p.kind.every == 0 {
+				return fmt.Errorf("%s's kind doesn't repeat (no every in its config)", p.Name)
+			}
+			e.store.meta(p.Key).Every = map[bool]string{true: "", false: v}[v == "default"]
+			return nil
+		})
 	case "sev":
 		if err := need(2, "<place> <N>"); err != nil {
 			return err

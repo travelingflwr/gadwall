@@ -272,9 +272,15 @@ func (ix *Index) due(p *Place) {
 		case p.kind.every > 0:
 			// Due again every so often after it was last done; a chore
 			// never done is due now.
+			every := p.kind.every
+			if p.Every != "" {
+				if e, err := parseDuration(p.Every); err == nil {
+					every = e
+				}
+			}
 			d := ix.now
 			if p.LastUpdate != nil {
-				d = p.LastUpdate.Add(p.kind.every)
+				d = p.LastUpdate.Add(every)
 			}
 			p.Due, p.Overdue = &d, p.LastUpdate != nil && ix.now.After(d)
 			return

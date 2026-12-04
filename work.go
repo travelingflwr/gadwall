@@ -188,10 +188,18 @@ func board(ix *Index, now time.Time) []BoardRow {
 	shown := map[*Place]bool{}
 	all := rows(ix, ix.Places)
 	for _, s := range sections {
+		// What's merely recent is capped per kind, so one area (code,
+		// usually) doesn't crowd out the rest. What's due never is.
+		capped := s.name == "Unfinished" || s.name == "This week"
+		perKind := map[string]int{}
 		for i, p := range ix.Places {
 			if shown[p] || p.Offline || p.status() != "open" || !s.in(p) {
 				continue
 			}
+			if capped && perKind[p.Kind] >= 3 {
+				continue
+			}
+			perKind[p.Kind]++
 			shown[p] = true
 			r := all[i]
 			r.Detail = strings.TrimPrefix(s.name+" · "+r.Detail, " · ")

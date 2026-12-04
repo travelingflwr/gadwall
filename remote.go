@@ -42,12 +42,14 @@ type KindInfo struct {
 	Severities []int  `json:"severities,omitempty"`
 	Match      string `json:"match,omitempty"`
 	Quiet      bool   `json:"quiet,omitempty"`
+	Dated      bool   `json:"dated,omitempty"`
+	Every      string `json:"every,omitempty"`
 }
 
 func (cfg *Config) kindInfos() []KindInfo {
 	var out []KindInfo
 	for _, k := range cfg.Kinds {
-		out = append(out, KindInfo{k.Name, k.Plural, k.host.ID(), "", k.Create, k.severities(), k.Match, k.Quiet})
+		out = append(out, KindInfo{k.Name, k.Plural, k.host.ID(), "", k.Create, k.severities(), k.Match, k.Quiet, k.Dated, k.Every})
 	}
 	return out
 }

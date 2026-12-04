@@ -26,7 +26,7 @@ button{cursor:pointer}
 .tabs{display:flex;flex-wrap:wrap;gap:4px}
 .tabs button{border:0;background:transparent;padding:8px 12px;border-radius:999px;font-weight:500;font-size:15px;min-height:40px}
 .tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
-.tabs .n{font-family:Inter,sans-serif;font-size:12px;opacity:.7;margin-left:4px}
+.tabs .n,.seg .n{font-family:Inter,sans-serif;font-size:12px;opacity:.7;margin-left:4px}
 .right{margin-left:auto;display:flex;gap:8px;align-items:center}
 .right label{font-size:13px;color:var(--ink)}
 select,input[type=text],input:not([type]),textarea{background:var(--bg);border:1.5px solid var(--line);border-radius:8px;padding:7px 10px;font-size:15px;min-height:38px}
@@ -202,7 +202,8 @@ function today() {
     if (r.section !== sec) { if (sec) out += "</div>"; sec = r.section; out += `<h2>${esc(sec)}</h2><div class="lines">`; }
     const p = placeBy(r.id);
     out += `<div class="line"><div class="row" style="cursor:default"><span class="name">${esc(r.title)}</span>
-      <span class="facts"><button class="btn quiet" data-act="place" data-key="${esc(r.id)}">Open</button>
+      <span class="facts">${p && (S.kinds.find(k => k.name === p.kind) || {}).every ? `<button class="btn" data-act="done" data-key="${esc(r.id)}">Done</button>` : ""}
+      <button class="btn quiet" data-act="place" data-key="${esc(r.id)}">Open</button>
       <button class="btn go" data-act="thread-in" data-key="${esc(r.id)}">New Thread</button></span>
       <span class="what">${esc(r.subtitle || "")} · ${esc(r.detail.replace(sec + " · ", ""))}</span></div></div>`;
   }
@@ -214,8 +215,13 @@ function places() {
   const q = S.q.toLowerCase();
   const shown = S.places.filter(p => (!S.kind || p.kind === S.kind) && (S.status === "all" || p.status === S.status)
     && (!q || [p.name, p.what, p.display, (p.tags || []).join(" "), p.machine].join(" ").toLowerCase().includes(q)));
-  const kinds = S.kinds.length > 1 ? `<div class="seg">${[["", "All"], ...S.kinds.map(k => [k.name, k.plural])].map(([k, l]) =>
-    `<button data-act="kind" data-k="${esc(k)}" aria-pressed="${S.kind === k}">${esc(l)}</button>`).join("")}</div>` : "";
+  // Areas: one button per kind, with how many of its places need you now.
+  const needs = k => S.places.filter(p => p.kind === k && p.status === "open" && p.due &&
+    (p.overdue || new Date(p.due) - Date.now() < (p.date ? 30 : 1) * 86400000)).length;
+  const kinds = S.kinds.length > 1 ? `<div class="seg">${[["", "All"], ...S.kinds.map(k => [k.name, k.plural])].map(([k, l]) => {
+    const n = k ? needs(k) : 0;
+    return `<button data-act="kind" data-k="${esc(k)}" aria-pressed="${S.kind === k}">${esc(l)}${n ? `<span class="n" title="${n} need you">${n}</span>` : ""}</button>`;
+  }).join("")}</div>` : "";
   const st = `<div class="seg">${["open", "parked", "closed", "all"].map(s =>
     `<button data-act="status" data-s="${s}" aria-pressed="${S.status === s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join("")}</div>`;
   let out = `<div class="tools"><input id="q" type="text" placeholder="Filter by name, note, tag or folder" value="${esc(S.q)}">${kinds}${st}</div>`;
@@ -270,6 +276,9 @@ function placeDetail(p) {
       ${p.local ? '<button class="btn go" data-act="thread-in">New Thread here</button>' : `<span class="note">Threads on ${esc(p.machine || "that machine")} come with Move Thread.</span>`}
       ${p.status === "open" ? '<button class="btn" data-act="set" data-c="park">Park</button><button class="btn" data-act="set" data-c="close">Close</button>'
         : '<button class="btn" data-act="set" data-c="open">Reopen</button>'}
+      ${k.every ? `<button class="btn" data-act="set" data-c="done">Done</button>
+        <input id="every" type="text" style="flex:0 1 110px" placeholder="every ${esc(k.every)}" value="${esc(p.every || "")}" aria-label="How often">
+        <button class="btn quiet" data-act="every">Set</button>` : ""}
       ${sevs ? `<select id="sev" aria-label="Severity"><option value="0">No severity</option>${sevs}</select><button class="btn quiet" data-act="sev">Set</button>
         <button class="btn quiet" data-act="set" data-c="updated">I’ve just sent an update</button>` : ""}
     </div></div>`;
@@ -462,13 +471,15 @@ $("#view").addEventListener("click", async e => {
     }
     case "tag": { const v = $("#tag").value.trim().replace(/^#/, ""); if (v) await change(["tag", key, "--", "+" + v], "Tagged #" + v); break; }
     case "untag": await change(["tag", key, "--", "-" + b.dataset.t], "Removed #" + b.dataset.t); break;
-    case "set": await change([b.dataset.c, key], {park: "Parked", open: "Reopened", updated: "The next update is due from now"}[b.dataset.c]); break;
+    case "set": await change([b.dataset.c, key], {park: "Parked", open: "Reopened", updated: "The next update is due from now", done: "Done; it comes back when it’s due again"}[b.dataset.c]); break;
     case "sev": await change(["sev", key, $("#sev").value], "Severity set"); break;
     case "fix": {
       const f = S.check[+b.dataset.i], fix = b.dataset.fix;
       await change(fix === "ignore" ? ["ignore", f.key, f.check] : [fix, f.key]); break;
     }
     case "go": show(S.threads.threads[+b.dataset.i]); break;
+    case "done": await change(["done", key], "Done; it comes back when it’s due again"); break;
+    case "every": await change(["every", key, $("#every").value.trim() || "default"], "Saved"); break;
     case "moving": S.moving = +b.dataset.i < 0 ? null : +b.dataset.i; render();
       if (!S.machines2) { S.machines2 = await api("machines").catch(() => []); render(); } break;
     case "move": move(S.threads.threads[+b.dataset.i]); break;

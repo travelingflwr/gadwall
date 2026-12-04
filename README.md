@@ -31,6 +31,27 @@ You decide what your work is called. One machine might have **projects** (reposi
 
 A kind's tracked folders (`track` below) are given to the agent with `--add-dir`, so a case's thread can read its share too. Claude Code and Codex take that flag; OpenCode doesn't, so it starts in the folder only.
 
+## Life areas
+
+`gad life` sets up six areas besides code, each a kind with its folder under `~/Life` and a template whose `AGENTS.md` gives the agent its job there. It leaves alone any file or kind you already have, keeps the old config as `config.toml.bak`, and can run again safely.
+
+| Area | Kind | A place is | Special |
+|---|---|---|---|
+| Creative | `creative` | a story, a design, a song | drafts kept apart from notes |
+| Cabin | `cabin` | a job: winterizing, the deck | plan, materials, and a log of lessons for next season |
+| Outdoors | `trip` | `2027-05-14 Moab` | **dated**: on Today 30, 7 and 1 days ahead; route and gear lists |
+| Home | `chore` | the furnace filter, the gutters | **repeats**: due again 90 days after **Done** (`gad every <chore> 30d` for its own interval) |
+| Events | `event` | `2027-06-14 Anniversary` | **dated**; plan and bookings with cancel-by dates |
+| Dreaming | `dream` | a subject: AI and society | **quiet**; every conversation indexed and continuable (below) |
+
+What these add to a kind:
+
+- `dated = true`, `lead = ["30d", "7d", "1d"]`: a place named for its date comes up on Today under **Coming up** within its longest lead time, and Tidy Up asks to close it once the day has passed.
+- `every = "90d"`: due that long after it was last marked done (`gad done`, or **Done** in the manager); never done means due now.
+- `quiet = true`: never stale or in Tidy Up; Today's **On your mind** brings one back instead.
+
+Today caps what's merely recent (unfinished, this week) at three per area, so code doesn't crowd out the cabin; what's due is never capped. The manager's Places view shows each area with a count of what needs you.
+
 ## Dreaming
 
 Dreaming is for long conversations with Claude about big things: AI and society, aspirations, what a good life is. Each **subject** is a folder in `~/Life/Dreaming`, made from a template whose `AGENTS.md` asks Claude to be a thinking partner rather than a task list, to read the notes and where you left off first, and to add each conversation's summary to `conversations.md`.
@@ -152,6 +173,8 @@ gad threads move --window W --to HOST [--host H]
 gad threads close --session S --window W [--host H]
 gad threads tidy [--json]              tabs worth archiving
 gad threads resume --conv ID --dir DIR (--session ID | --topic NAME)
+gad life [--root ~/Life]               set up the life areas
+gad done <chore>   gad every <chore> 30d
 gad talks <place> [--json]             every conversation captured in a place's folder
 gad think                              Dreaming's subjects, most recently talked about first
 gad resolve <place|folder>             where a thread in it works: its folder and tracked ones

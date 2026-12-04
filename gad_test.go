@@ -707,3 +707,31 @@ func TestDatedAndRepeating(t *testing.T) {
 		t.Fatalf("checks: %v", checks)
 	}
 }
+
+func TestLifeSetsUpAreas(t *testing.T) {
+	w := newWorld(t)
+	_ = w
+	if err := lifeCmd(nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, k := range cfg.Kinds {
+		names = append(names, k.Name)
+	}
+	if strings.Join(names, " ") != "project creative cabin trip chore event dream" {
+		t.Fatalf("kinds: %v", names)
+	}
+	if _, err := os.Stat(filepath.Join(homeDir(), "Life", "Dreaming", ".template", "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := lifeCmd(nil); err != nil { // again: nothing changes
+		t.Fatal(err)
+	}
+	if cfg2, _ := loadConfig(); len(cfg2.Kinds) != 7 {
+		t.Fatalf("ran twice: %d kinds", len(cfg2.Kinds))
+	}
+}

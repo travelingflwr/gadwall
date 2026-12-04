@@ -195,7 +195,8 @@ end
 local function new_of_kind(k)
   return function(ctx)
     local name, why = rex.ui.input{ title = "New " .. k.name,
-      placeholder = k.match and ("Name (matches " .. k.match .. ")") or "Name", confirm = "Next" }
+      placeholder = (k.dated and (os.date("%Y-%m-%d", os.time() + 30 * 86400) .. " Name: the day it is, then a name"))
+        or (k.match and ("Name (matches " .. k.match .. ")")) or "Name", confirm = "Next" }
     if name == nil then return stop(why) end
     name = trim(name)
     if name == "" then return end

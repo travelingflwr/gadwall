@@ -1,6 +1,6 @@
 # Gadwall for the rest of life: a proposal
 
-Status: proposal · 2026-12-04
+Status: built 2026-12-04 (`gad life`), except where marked. See the README's Life areas section for how to use it.
 
 Gadwall already has what life areas need: **kinds** (each a folder of places), **Today** (what's due), **Tidy Up** (what's drifted) and **threads** (an agent working in a place's folder). This proposal gives each area a kind and adds three small things kinds can't do yet: **dates in names**, **chores that come back**, and **places that never nag**.
 
