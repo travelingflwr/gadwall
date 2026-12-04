@@ -22,8 +22,8 @@ You decide what your work is called. One machine might have **projects** (reposi
 | | **Think…** | Dreaming: pick a subject (or a new one), then continue one of its conversations or start a new one, in the Dreaming topic. See below. |
 | Gadwall | **Today's Board…** `⌃⌘B` | What to look at today: updates overdue and due soon, unfinished work (uncommitted or unpushed, touched in the last 30 days), then this week's. Pick one to start a thread in it. |
 | | **New *Kind*…** | For each kind with `create = true`: name it, pick a severity, and it's made from the template, then a thread starts in it. |
-| | **Tidy Up Work…** | What's stale, overdue, or tracks a share that can't be reached, each with its fixes: park, close, mark an update as sent, or don't ask again. |
-| | **Manage Work…** | Describe, tag, park, close, reopen, or set the severity. |
+| | **Tidy Up…** | What's stale, overdue, or tracks a share that can't be reached, each with its fixes: park, close, mark an update as sent, or don't ask again. |
+| | **Manage Places…** | Describe, tag, park, close, reopen, or set the severity. |
 | | **Open Manager…** | All of the above in a page beside your pane (see below). |
 | | **Open Shell in…** | A plain shell session in a place's folder. |
 

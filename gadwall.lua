@@ -14,8 +14,8 @@
 --   Gadwall
 --     Today's Board…        (⌃⌘B) overdue, due soon, unfinished, this week
 --     New <Kind>…           for each kind with create = true (a case, say)
---     Tidy Up Work…         what's stale, unreachable, overdue
---     Manage Work…          describe, tag, park, close, reopen, severity
+--     Tidy Up…              what's stale, unreachable, overdue
+--     Manage Places…        describe, tag, park, close, reopen, severity
 --     Open Manager…         all of the above in a page beside this pane (gad ui)
 --     Open Shell in…        a plain shell session in a place's folder
 --
@@ -254,7 +254,7 @@ local function today(ctx)
 end
 
 local function manage()
-  local key, why = pick_place("Manage Work", { "rows", "--all" })
+  local key, why = pick_place("Manage Places", { "rows", "--all" })
   if key == nil then return stop(why) end
   local items = {
     { id = "note", title = "Describe…", subtitle = "A one-line note: what is this?" },
@@ -555,9 +555,9 @@ action("gad_think", "Think…", "Dreaming: continue a conversation about big thi
   "gad think dream dreaming conversation deep talk ai society aspiration", think, "Threads")
 action("gad_today", "Today's Board…", "What's overdue, due soon, unfinished and active this week; pick one to start a thread",
   "gad today board due overdue unfinished week dashboard agenda", today, "Gadwall")
-action("gad_tidy", "Tidy Up Work…", "What's stale, unreachable or overdue, with a fix for each",
+action("gad_tidy", "Tidy Up…", "What's stale, unreachable or overdue, with a fix for each",
   "gad project case clean stale overdue unreachable", tidy, "Gadwall")
-action("gad_manage", "Manage Work…", "Describe, tag, park, close or reopen a project or case",
+action("gad_manage", "Manage Places…", "Describe, tag, park, close or reopen a place",
   "gad project case note describe tag park close reopen severity", manage, "Gadwall")
 action("gad_manager", "Open Manager…", "Places, threads, today, Tidy Up and the config, in a page beside this pane",
   "gad manager gui page dashboard places threads manage edit config kinds", manager, "Gadwall")
