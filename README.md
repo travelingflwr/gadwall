@@ -84,6 +84,8 @@ quiet    = true
 
 The page is served by `gad serve`, which `gad ui` starts when it isn't running, on `127.0.0.1:7357`. Each change it makes runs `gad` itself with one of a short list of commands, so it can do nothing the command line can't. Each page carries a token that the server requires on every call, and the server refuses requests addressed to any other host name, so another web page can't drive it.
 
+On a Mac, `gad autostart on` starts the manager at login and restarts it if it stops (a launchd agent, run with the PATH of the shell that turned it on); `gad autostart off` undoes it. The server makes a new token each time it starts; an open page fetches the new one by itself.
+
 ## Install
 
 ```sh
@@ -182,7 +184,7 @@ gad resolve <place|folder>             where a thread in it works: its folder an
 gad new <kind> <name> [--sev N] [--machine M]
 gad note <place> [text…]   gad tag <place> +a -b
 gad park | open | close <place>        gad sev <place> N   gad updated <place>
-gad ui   gad serve   gad kinds   gad browse   gad config [init]   gad doctor
+gad ui   gad serve   gad autostart   gad kinds   gad browse   gad config [init]   gad doctor
 ```
 
 `gad help` lists everything.

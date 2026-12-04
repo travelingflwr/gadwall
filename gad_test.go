@@ -735,3 +735,12 @@ func TestLifeSetsUpAreas(t *testing.T) {
 		t.Fatalf("ran twice: %d kinds", len(cfg2.Kinds))
 	}
 }
+
+func TestPlistEscapesAndKeepsPath(t *testing.T) {
+	p := plistText("/Users/a b/gad", "127.0.0.1:7357", "/opt/homebrew/bin:/usr/bin", "/tmp/s&e.log")
+	for _, want := range []string{"<string>/Users/a b/gad</string>", "/opt/homebrew/bin:/usr/bin", "s&amp;e.log", "<key>KeepAlive</key><true/>"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("plist lacks %q", want)
+		}
+	}
+}
