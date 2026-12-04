@@ -57,6 +57,6 @@ Amy's words: aspirations, but all of them Amy and Claude conversations about big
 - Atuin indexes every conversation in the folder; **Think…**, `gad talks` and the manager list them, and **Continue** resumes any of them in the Dreaming topic.
 - `quiet = true`: no nagging; **On your mind** on Today instead.
 
-At the deepest level this is what SupplicantCity was about: a continuity layer that lowers the cost of carrying many threads of thought. The difference is the agent's place in it. It isn't a reasoning layer behind the surfaces; it's a participant: doing the work in each place, thinking alongside in Dreaming, and keeping the record of what was said.
+At the deepest level this is what SupplicantCity was about: a continuity layer that lowers the cost of carrying many threads of thought. Rex is now SupplicantCity's supplicant: resident on the Mac, reaching every device, and able to bring up a pane, a page, a picker or a tab anywhere. The agent drives it, choosing what to bring forward and in what form, and Gadwall is the memory that tells the agent what's worth bringing. The difference from SupplicantCity is the agent's place in it. It isn't a reasoning layer behind the surfaces; it's a participant: doing the work in each place, thinking alongside in Dreaming, and keeping the record of what was said.
 
 Still to come: bringing in deep conversations that happened elsewhere (in other folders, or on claude.ai) by linking them to a subject.
