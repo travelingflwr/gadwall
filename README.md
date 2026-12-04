@@ -18,6 +18,7 @@ You decide what your work is called. One machine might have **projects** (reposi
 | Threads | **New Thread…** `⌥⌘T` | Pick a topic (the session you're in comes first, or start a new one), a place (the one used last comes first, or any folder) and an agent (Claude Code comes first). A new tab opens in that session: a shell in the place's folder with the agent typed in, so Rex can resume it after a restart. |
 | | **Go to Thread…** | Every agent thread in Rex tabs, on every machine, newest first. Pick one to jump to it. |
 | | **Move Thread…** | Carry a thread to another machine. A tab in the same topic there runs `atuin resume` in the same folder (cloning the repository or making the folder if it's missing), and the tab here closes if you say so. Work that isn't pushed is warned about, since the copy there won't have it. Claude Code and Codex. |
+| | **Tidy Up Threads…** | Tabs worth archiving: a conversation open in two tabs, a thread whose place is closed or parked, and threads quiet for `thread_quiet`. Archiving closes the tab; the conversation stays, and `atuin resume` brings it back. |
 | Work | **Today's Board…** `⌃⌘B` | What to look at today: updates overdue and due soon, unfinished work (uncommitted or unpushed, touched in the last 30 days), then this week's. Pick one to start a thread in it. |
 | | **New *Kind*…** | For each kind with `create = true`: name it, pick a severity, and it's made from the template, then a thread starts in it. |
 | | **Tidy Up Work…** | What's stale, overdue, or tracks a share that can't be reached, each with its fixes: park, close, mark an update as sent, or don't ask again. |
@@ -36,7 +37,7 @@ A kind's tracked folders (`track` below) are given to the agent with `--add-dir`
 - **Today:** the board, with Open and New Thread on each line.
 - **Places:** filter by text, kind and status. Open a place to see its folder, git state, last thread and README line, and to change its note, tags, status or severity, or start a thread in it.
 - **Threads:** by machine, then topic. **Show** brings a thread up in the Rex app chosen under **Show in**.
-- **Tidy Up:** each finding, with its fixes as buttons.
+- **Tidy Up:** threads to archive, then places, each with its fixes as buttons.
 - **Setup:** your kinds, the health check (`gad doctor`), and an editor for the config that checks it before saving and keeps the old one as `config.toml.bak`.
 
 The page is served by `gad serve`, which `gad ui` starts when it isn't running, on `127.0.0.1:7357`. Each change it makes runs `gad` itself with one of a short list of commands, so it can do nothing the command line can't. Each page carries a token that the server requires on every call, and the server refuses requests addressed to any other host name, so another web page can't drive it.
@@ -62,6 +63,7 @@ You don't need a config to start: with none, there's one kind, `project`, in `~/
 
 ```toml
 stale_after = "90d"                  # no thread or commit for this long: Tidy Up asks about it
+thread_quiet = "14d"                 # a thread's tab this quiet: Tidy Up offers to archive it
 rex_hosts = ["Mallard"]              # Rex hosts whose tabs Go to Thread looks at; default: every host Rex knows
 
 [[kind]]
@@ -128,6 +130,7 @@ gad threads [--json]                   agent threads in Rex tabs, on every host,
 gad threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode] [--add-dir D]…
 gad threads move --window W --to HOST [--host H]
 gad threads close --session S --window W [--host H]
+gad threads tidy [--json]              tabs worth archiving
 gad resolve <place|folder>             where a thread in it works: its folder and tracked ones
 gad new <kind> <name> [--sev N] [--machine M]
 gad note <place> [text…]   gad tag <place> +a -b

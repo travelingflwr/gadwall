@@ -382,11 +382,18 @@ func threadRows(threads []*Thread) []Row {
 		if t.Cwd != "" {
 			detail = shortHome(t.Cwd, homeDir(), "/")
 		}
-		id, _ := json.Marshal(map[string]string{"host": t.Host, "session_id": t.SessionID, "window_id": t.WindowID})
+		id := threadID(t)
 		rows = append(rows, Row{ID: string(id), Title: threadTitle(t), Subtitle: strings.Join(facts, " · "),
 			Detail: detail, Icon: "terminal"})
 	}
 	return rows
+}
+
+// threadID is a palette row's id for a thread: enough to show, move or
+// close its tab.
+func threadID(t *Thread) string {
+	id, _ := json.Marshal(map[string]string{"host": t.Host, "machine": t.Machine, "session_id": t.SessionID, "window_id": t.WindowID})
+	return string(id)
 }
 
 // goTo shows a thread's tab in a Rex app. A Rex app only finds a session
@@ -434,6 +441,9 @@ func threadsCmd(rest []string) error {
 			return fmt.Errorf("usage: gad threads close --session S --window W [--host H]")
 		}
 		return closeTab(a.flags["host"], a.flags["session"], a.flags["window"])
+	}
+	if len(rest) > 0 && rest[0] == "tidy" {
+		return tidyThreadsCmd(rest[1:])
 	}
 	if len(rest) > 0 && rest[0] == "machines" {
 		cfg, err := loadConfig()

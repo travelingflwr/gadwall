@@ -189,6 +189,13 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		reply(w, rows, err)
 	case "agents":
 		reply(w, agentRows(), nil)
+	case "threadtidy":
+		out, err := s.run(60*time.Second, "threads", "tidy", "--json")
+		var v any
+		if err == nil {
+			err = json.Unmarshal([]byte(out), &v)
+		}
+		reply(w, v, err)
 	case "machines":
 		cfg, err := loadConfig()
 		if err != nil {
@@ -281,6 +288,9 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 		reply(w, map[string]any{"thread": t}, nil)
 	case "go":
 		reply(w, map[string]bool{"ok": true}, goTo(body.Host, body.App, body.Session, body.Window))
+	case "archive":
+		// Close a thread's tab; the conversation stays.
+		reply(w, map[string]bool{"ok": true}, closeTab(body.Host, body.Session, body.Window))
 	case "move":
 		// Move Thread: resume it on body.To, close the original if asked, and
 		// show it there in the app named.

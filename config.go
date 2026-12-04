@@ -44,14 +44,16 @@ type Kind struct {
 }
 
 type Config struct {
-	StaleAfter string     `toml:"stale_after"` // default 90d
-	Kinds      []*Kind    `toml:"kind"`
-	Machines   []*Machine `toml:"machine"` // other machines whose gad owns their places
+	StaleAfter  string     `toml:"stale_after"`  // default 90d
+	ThreadQuiet string     `toml:"thread_quiet"` // default 14d: Tidy Up offers to archive a thread this quiet
+	Kinds       []*Kind    `toml:"kind"`
+	Machines    []*Machine `toml:"machine"` // other machines whose gad owns their places
 	// Rex hosts (labels from `rex hosts`) whose tabs `gad threads` looks at,
 	// besides this machine's server. Unset: every host Rex lists.
 	RexHosts []string `toml:"rex_hosts"`
 
 	stale time.Duration
+	quiet time.Duration
 	Path  string // the file it was read from
 	Found bool   // false: the defaults
 }
@@ -119,6 +121,9 @@ func (cfg *Config) prepare() error {
 	var err error
 	if cfg.stale, err = parseDuration(orDefault(cfg.StaleAfter, "90d")); err != nil {
 		return fmt.Errorf("stale_after: %w", err)
+	}
+	if cfg.quiet, err = parseDuration(orDefault(cfg.ThreadQuiet, "14d")); err != nil {
+		return fmt.Errorf("thread_quiet: %w", err)
 	}
 	machines := map[string]bool{}
 	for _, m := range cfg.Machines {
@@ -220,6 +225,7 @@ const exampleConfig = `# gad: the kinds of work on this machine. Each [[kind]] i
 # named however you like. Folders directly inside a kind's roots are that kind.
 
 stale_after = "90d"   # no thread or commit for this long: Tidy Up asks about it
+thread_quiet = "14d"  # a thread's tab this quiet: Tidy Up offers to archive it
 
 [[kind]]
 name  = "project"

@@ -162,9 +162,11 @@ async function loadPlaces() { const r = await api("places"); S.places = r.places
 async function loadBoard() { S.board = await api("board"); }
 async function loadCheck() { S.check = await api("check" + (S.reach ? "?reach=1" : "")); }
 async function loadThreads() { S.threads = await api("threads"); }
+async function loadThreadTidy() { S.ttidy = await api("threadtidy").catch(e => ({findings: [], warnings: [e.message]})); render(); }
 async function loadAll() {
   const jobs = [loadPlaces(), loadBoard(), loadCheck()].map(p => p.then(render, e => toast(e.message, true)));
   loadThreads().then(render, e => toast(e.message, true));
+  loadThreadTidy();
   api("apps").then(a => { S.apps = a; fillApps(); }).catch(() => {});
   await Promise.all(jobs);
 }
@@ -297,14 +299,27 @@ async function move(t) {
     const r = await api("move", {host: t.host, session: t.session_id, window: t.window_id, to, close, app: $("#app").value});
     const w = [...(r.moved.warnings || []), ...(r.warning ? [r.warning] : [])];
     toast(w.length ? w.join(" · ") : "Moved to " + to, w.length > 0);
-    S.moving = null; S.threads = null; render(); await loadThreads(); render();
+    S.moving = null; S.threads = null; S.ttidy = null; render(); loadThreadTidy(); await loadThreads(); render();
   } catch (e) { toast(e.message, true); }
+}
+
+function threadTidy() {
+  if (!S.ttidy) return '<h2>Threads</h2><p class="spin">Looking at each Rex host’s tabs…</p>';
+  const fs = S.ttidy.findings || [];
+  let out = "<h2>Threads</h2>" + (S.ttidy.warnings || []).map(w => `<div class="warnbox">${esc(w)}</div>`).join("");
+  if (!fs.length) return out + '<p class="note">No tabs to archive.</p>';
+  return out + '<p class="note">Archiving closes the tab. The conversation stays, and atuin resume brings it back.</p><div class="lines">' + fs.map((f, i) => `<div class="line"><div class="row" style="cursor:default">
+    <span class="name">${esc(f.thread.title || f.thread.tab || "thread")}<span class="tag${f.check === "twin" ? " warn" : ""}">${esc(f.check)}</span></span>
+    <span class="facts">${esc(f.thread.machine)} · ${esc(f.thread.topic)} <button class="btn quiet" data-act="tgo" data-i="${i}">Show</button>
+      <button class="btn quiet" data-act="archive" data-i="${i}">Archive</button></span>
+    <span class="what">${esc(f.text)}</span></div></div>`).join("") + "</div>";
 }
 
 function tidy() {
   if (!S.check) return '<p class="spin">Looking for what needs tidying…</p>';
   let out = `<div class="tools"><label class="note"><input type="checkbox" id="reach" ${S.reach ? "checked" : ""}> Also check tracked shares (slower)</label></div>`;
-  if (!S.check.length) return out + '<h2>Nothing to tidy up</h2>';
+  out += threadTidy() + "<h2>Places</h2>";
+  if (!S.check.length) return out + '<p class="note">Nothing to tidy up.</p>';
   return out + '<div class="lines">' + S.check.map((f, i) => `<div class="line"><div class="row" style="cursor:default">
     <span class="name">${esc(f.name)}<span class="tag${f.check === "overdue" ? " warn" : ""}">${esc(f.check)}</span></span>
     <span class="facts">${f.fixes.map(x => `<button class="btn quiet" data-act="fix" data-i="${i}" data-fix="${esc(x.id)}" title="${esc(x.title)}">${esc(x.title.split(" (")[0])}</button>`).join(" ")}</span>
@@ -429,6 +444,13 @@ $("#view").addEventListener("click", async e => {
     case "moving": S.moving = +b.dataset.i < 0 ? null : +b.dataset.i; render();
       if (!S.machines2) { S.machines2 = await api("machines").catch(() => []); render(); } break;
     case "move": move(S.threads.threads[+b.dataset.i]); break;
+    case "tgo": show(S.ttidy.findings[+b.dataset.i].thread); break;
+    case "archive": {
+      const t = S.ttidy.findings[+b.dataset.i].thread;
+      try { await api("archive", {host: t.host, session: t.session_id, window: t.window_id}); toast("Archived"); }
+      catch (err) { toast(err.message, true); break; }
+      S.ttidy = null; S.threads = null; render(); loadThreadTidy(); break;
+    }
     case "doctor": S.doctor = {text: "Checking…"}; render(); S.doctor = await api("doctor").catch(err => ({text: err.message})); render(); break;
     case "loadcfg": S.config = await api("config"); render(); toast("Reverted"); break;
     case "savecfg":

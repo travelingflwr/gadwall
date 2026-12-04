@@ -9,6 +9,7 @@
 --                           a new tab there running the agent in the place's folder
 --     Go to Thread…         agent threads in Rex tabs on every machine; jump to one
 --     Move Thread…          carry one to another machine, where it resumes from Atuin
+--     Tidy Up Threads…      archive (close) tabs that are doubled, quiet, or in a closed place
 --   Work
 --     Today's Board…        (⌃⌘B) overdue, due soon, unfinished, this week
 --     New <Kind>…           for each kind with create = true (a case, say)
@@ -454,6 +455,21 @@ local function move_thread(ctx)
   if m.warnings and #m.warnings > 0 then tell(m.warnings[1]) end
 end
 
+-- tidy_threads offers tabs worth archiving; archiving closes the tab and
+-- keeps the conversation.
+local function tidy_threads(ctx)
+  local listing = gad_json({ "threads", "tidy", "--rows" }, 60)
+  local rows = listing.rows or {}
+  if #rows == 0 then return tell("No threads need tidying") end
+  local picked, why = rex.ui.pick{ title = "Tidy Up Threads", placeholder = "Archive which thread", confirm = "Archive", items = rows }
+  if picked == nil then return stop(why) end
+  local t = rex.json.decode(picked)
+  local args = { "threads", "close", "--session", t.session_id, "--window", t.window_id }
+  if t.host and t.host ~= "" then args[#args + 1] = "--host"; args[#args + 1] = t.host end
+  gad(args, 30)
+  tell("Archived: the tab is closed, and atuin resume brings the conversation back")
+end
+
 ---------------------------------------------------------------------------
 -- The manager
 ---------------------------------------------------------------------------
@@ -494,6 +510,8 @@ action("gad_go_thread", "Go to Thread…", "Agent threads in Rex tabs on every m
   "gad thread threads agent claude codex go jump switch find topic session tab", go_to_thread, "Threads")
 action("gad_move_thread", "Move Thread…", "Carry a thread to another machine: it resumes there from Atuin",
   "gad thread move machine mallard nova carry resume atuin", move_thread, "Threads")
+action("gad_tidy_threads", "Tidy Up Threads…", "Archive tabs: a conversation open twice, a closed or parked place, quiet ones",
+  "gad thread tidy archive close quiet stale twin", tidy_threads, "Threads")
 action("gad_today", "Today's Board…", "What's overdue, due soon, unfinished and active this week; pick one to start a thread",
   "gad today board due overdue unfinished week dashboard agenda", today, "Work")
 action("gad_tidy", "Tidy Up Work…", "What's stale, unreachable or overdue, with a fix for each",

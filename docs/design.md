@@ -67,7 +67,7 @@ gad on Nova (home)  ◄──────── ssh ───────  gad o
 | **Today, Tidy Up, Manage** | built | The board, stale and overdue places with fixes, and a place's note, tags, status and severity. |
 | **The manager** | built | All of the above in a page beside your pane (`gad ui`). |
 | **Move Thread…** | built | Another machine: open a tab in the topic's session there through `rex -S`, in the mapped folder (`/Users/amyde/X` → `/home/amyde/X`, made if missing), running `atuin resume <id>`. A repository missing there is cloned from its origin; uncommitted or unpushed work here is warned about. Then offer to close the original tab; closing is the default, since two live copies of one conversation fork it. Tested Nova → Mallard 2026-12-04. |
-| **Tidy Up for threads** | next | Archive threads that are quiet, whose branch is merged or whose place is closed. See below. |
+| **Tidy Up for threads** | built | Archive tabs: a conversation open twice, a closed or parked place, quiet for `thread_quiet` (14d). Merged branches are still to do. See below. |
 | **Hand Off…** | later | The same as Move, into another agent: `atuin resume --in codex` in a new tab of the same topic. |
 | **Map** | later | A picture of topics → threads → places. |
 | **Overflow** | later | Suggest mallard when Nova is busy. |

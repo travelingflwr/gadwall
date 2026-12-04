@@ -615,3 +615,23 @@ func TestMoveMapsHomeAndQuotes(t *testing.T) {
 		t.Fatal("sameHost")
 	}
 }
+
+func TestTidyThreads(t *testing.T) {
+	now := time.Now()
+	parked := &Place{Name: "old", Path: "/w/old", Host: "local", Meta: Meta{Status: "parked"}}
+	open := &Place{Name: "live", Path: "/w/live", Host: "local"}
+	ix := &Index{Places: []*Place{parked, open}}
+	th := func(machine, host, conv, cwd string, ago time.Duration) *Thread {
+		return &Thread{Machine: machine, Host: host, Topic: "T", Conv: conv, Cwd: cwd, Updated: now.Add(-ago)}
+	}
+	a, b := th("Nova", "", "c1", "/w/live", time.Hour), th("Mallard", "Mallard", "c1", "/home/u/live", time.Hour)
+	inParked, quiet, fresh := th("Nova", "", "c2", "/w/old/sub", time.Hour), th("Nova", "", "c3", "/w/live", 30*24*time.Hour), th("Nova", "", "c4", "/w/live", time.Hour)
+	got := tidyThreads(ix, []*Thread{fresh, a, quiet, b, inParked}, 14*24*time.Hour, now)
+	var checks []string
+	for _, f := range got {
+		checks = append(checks, f.Check+":"+f.Thread.Conv)
+	}
+	if want := "twin:c1 twin:c1 parked:c2 quiet:c3"; strings.Join(checks, " ") != want {
+		t.Fatalf("got %v, want %s", checks, want)
+	}
+}
