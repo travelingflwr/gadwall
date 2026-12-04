@@ -3,8 +3,7 @@ package main
 // Other machines. Each machine runs its own t3p, which owns the places whose
 // folders are there: their notes, statuses, due dates. To show everything,
 // this t3p asks each machine's t3p for its places in one SSH call and
-// merges them in, the way tr3x asks each machine's T3 for its threads. A
-// change to a place goes to the machine that owns it. Nothing is copied
+// merges them in. A change to a place goes to the machine that owns it. Nothing is copied
 // between machines, so there's nothing to keep in sync, and work that lives
 // on one machine stays there.
 
@@ -19,7 +18,7 @@ import (
 )
 
 type Machine struct {
-	Name string `toml:"name"` // what T3 calls it, as tr3x envs shows
+	Name string `toml:"name"` // what to call it
 	SSH  string `toml:"ssh"`  // the ssh destination; default Name
 	T3P  string `toml:"t3p"`  // t3p there; default ~/.local/bin/t3p
 }
@@ -40,7 +39,6 @@ type KindInfo struct {
 	Host       string `json:"host"`
 	Machine    string `json:"machine,omitempty"` // set when the kind is another machine's
 	Create     bool   `json:"create"`
-	Worktrees  bool   `json:"worktrees"`
 	Severities []int  `json:"severities,omitempty"`
 	Match      string `json:"match,omitempty"`
 }
@@ -48,7 +46,7 @@ type KindInfo struct {
 func (cfg *Config) kindInfos() []KindInfo {
 	var out []KindInfo
 	for _, k := range cfg.Kinds {
-		out = append(out, KindInfo{k.Name, k.Plural, k.host.ID(), "", k.Create, k.worktrees(), k.severities(), k.Match})
+		out = append(out, KindInfo{k.Name, k.Plural, k.host.ID(), "", k.Create, k.severities(), k.Match})
 	}
 	return out
 }
@@ -142,7 +140,7 @@ func (m *Machine) cached() *Export {
 	return ex
 }
 
-// expand writes a leading ~ as the machine's home, for joining tr3x's paths.
+// expand writes a leading ~ as the machine's home.
 func (ex *Export) expand(p string) string {
 	if p == "~" {
 		return ex.Home
@@ -173,25 +171,13 @@ func (ix *Index) forward(p *Place, args ...string) (string, error) {
 }
 
 // adopt turns what another machine's resolve or new printed into this
-// machine's view: its project id, with the environment tr3x knows it by.
+// machine's view: the place's key here, and which machine it's on.
 func (ix *Index) adopt(m *Machine, out string) (*Resolved, error) {
 	r := &Resolved{}
 	if err := json.Unmarshal([]byte(out), r); err != nil {
 		return nil, fmt.Errorf("%s: %w", m.Name, err)
 	}
 	r.Key = "m:" + m.Name + ":" + r.Key
-	if r.Project != "" && r.T3 == "" {
-		ix.t3.read = false
-		if list, err := ix.t3.Projects(); err == nil {
-			for _, tp := range list {
-				if tp.Machine == m.Name && tp.projectID() == r.Project {
-					r.T3 = tp.ID
-				}
-			}
-		}
-	}
-	if r.T3 != "" {
-		r.Last = ix.store.Last[r.T3]
-	}
+	r.Machine = m.Name
 	return r, nil
 }

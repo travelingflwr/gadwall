@@ -18,21 +18,32 @@ import (
 	"time"
 )
 
-// agents are the ones New Thread offers, first the default.
-var agents = []struct{ ID, Title, Command string }{
-	{"claude", "Claude Code", "claude"},
-	{"codex", "Codex", "codex"},
-	{"opencode", "OpenCode", "opencode"},
+// agents are the ones New Thread offers, first the default. AddDir is the
+// flag that lets the agent work in a folder outside its own, "" when it has
+// none.
+var agents = []struct{ ID, Title, Command, AddDir string }{
+	{"claude", "Claude Code", "claude", "--add-dir"},
+	{"codex", "Codex", "codex", "--add-dir"},
+	{"opencode", "OpenCode", "opencode", ""},
 }
 
 // lastThreadDir is the store's key for the folder used last.
 const lastThreadDir = "thread:dir"
 
-func agentCommand(id string) (string, error) {
+// agentCommand is the line typed into the new tab: the agent, and each
+// extra folder it may work in, quoted for the shell.
+func agentCommand(id string, dirs []string) (string, error) {
 	for _, a := range agents {
-		if a.ID == id {
-			return a.Command, nil
+		if a.ID != id {
+			continue
 		}
+		line := a.Command
+		if a.AddDir != "" {
+			for _, d := range dirs {
+				line += " " + a.AddDir + " " + shQuote(d)
+			}
+		}
+		return line, nil
 	}
 	return "", fmt.Errorf("unknown agent %q (claude, codex or opencode)", id)
 }
@@ -64,7 +75,7 @@ func placeRows(e *env) []Row {
 	ix := e.index(false)
 	var places []*Place
 	for _, p := range filterPlaces(ix, "", false) {
-		if p.owner == nil && !p.Remote && p.Host == "local" && p.Exists && p.Path != "" {
+		if p.owner == nil && p.Host == "local" && p.Exists && p.Path != "" {
 			places = append(places, p)
 		}
 	}
@@ -73,9 +84,6 @@ func placeRows(e *env) []Row {
 	out := rows(ix, places)
 	for i, p := range places {
 		out[i].ID = p.Path
-		if p.Scratch {
-			out[i].Title, out[i].Subtitle = "No project", p.Display
-		}
 	}
 	return out
 }
@@ -99,8 +107,8 @@ type newThread struct {
 
 // openThread opens a tab running the agent in dir: in session, or in the
 // session named topic, made if there's none.
-func openThread(session, topic, dir, agent string) (*newThread, error) {
-	cmd, err := agentCommand(agent)
+func openThread(session, topic, dir, agent string, dirs []string) (*newThread, error) {
+	cmd, err := agentCommand(agent, dirs)
 	if err != nil {
 		return nil, err
 	}
@@ -167,6 +175,12 @@ func openThread(session, topic, dir, agent string) (*newThread, error) {
 // newThreadCmd is `t3p threads topics|places|agents|new`.
 func newThreadCmd(sub string, rest []string) error {
 	a := parseArgs(rest)
+	var dirs []string
+	for i := 0; i+1 < len(rest); i++ { // --add-dir may come more than once
+		if rest[i] == "--add-dir" {
+			dirs = append(dirs, rest[i+1])
+		}
+	}
 	switch sub {
 	case "topics":
 		r, err := topicRows(a.flags["current"])
@@ -191,7 +205,7 @@ func newThreadCmd(sub string, rest []string) error {
 	if agent == "" {
 		agent = agents[0].ID
 	}
-	t, err := openThread(a.flags["session"], a.flags["topic"], dir, agent)
+	t, err := openThread(a.flags["session"], a.flags["topic"], dir, agent, dirs)
 	if t != nil {
 		e.store.Last[lastThreadDir] = dir
 		_ = e.store.save()

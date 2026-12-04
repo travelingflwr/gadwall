@@ -1,10 +1,10 @@
 package main
 
-// The index: every place of every kind, merged with what T3 has and what t3p
-// remembers. A place is a folder of some kind, a T3 project, or both.
+// The index: every place of every kind, with what t3p remembers about it,
+// its git state, and when an agent last worked there (from Atuin's threads).
+// A place is a folder of some kind.
 
 import (
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -24,33 +24,28 @@ type GitInfo struct {
 }
 
 type Place struct {
-	Key      string     `json:"key"`
-	Name     string     `json:"name"`
-	Kind     string     `json:"kind,omitempty"`
-	Host     string     `json:"host,omitempty"`
-	Path     string     `json:"path,omitempty"`
-	Display  string     `json:"display,omitempty"`
-	Machine  string     `json:"machine,omitempty"`
-	T3       string     `json:"t3,omitempty"`       // "env/project"
-	Activity string     `json:"activity,omitempty"` // tr3x's "2h ago"
-	Exists   bool       `json:"exists"`
-	Remote   bool       `json:"remote,omitempty"` // another machine's: listed, not looked into
-	Git      *GitInfo   `json:"git,omitempty"`
-	Desc     string     `json:"desc,omitempty"`   // from the README
-	Thread   string     `json:"thread,omitempty"` // the newest thread's title, when there's no note or README line
-	Last     *time.Time `json:"last,omitempty"`   // the latest of T3 activity and the last commit
-	Due      *time.Time `json:"due,omitempty"`
-	Overdue  bool       `json:"overdue,omitempty"`
-	Scratch  bool       `json:"scratch,omitempty"` // T3's own place for threads with no project
-	Owner    string     `json:"owner,omitempty"`   // the machine whose t3p owns it, when not this one
-	Offline  bool       `json:"offline,omitempty"` // that machine couldn't be reached: its last list
+	Key     string     `json:"key"`
+	Name    string     `json:"name"`
+	Kind    string     `json:"kind,omitempty"`
+	Host    string     `json:"host,omitempty"`
+	Path    string     `json:"path,omitempty"`
+	Display string     `json:"display,omitempty"`
+	Machine string     `json:"machine,omitempty"`
+	Exists  bool       `json:"exists"`
+	Git     *GitInfo   `json:"git,omitempty"`
+	Desc    string     `json:"desc,omitempty"`   // from the README
+	Thread  string     `json:"thread,omitempty"` // the newest agent thread's title, from Atuin
+	Last    *time.Time `json:"last,omitempty"`   // the latest of an agent thread and the last commit
+	Due     *time.Time `json:"due,omitempty"`
+	Overdue bool       `json:"overdue,omitempty"`
+	Owner   string     `json:"owner,omitempty"`   // the machine whose t3p owns it, when not this one
+	Offline bool       `json:"offline,omitempty"` // that machine couldn't be reached: its last list
 	Meta
 
 	owner     *Machine
 	remoteKey string // its key on the machine that owns it
 	kind      *Kind
 	host      Host
-	t3Order   int
 }
 
 func (p *Place) status() string {
@@ -62,11 +57,9 @@ func (p *Place) status() string {
 
 type Index struct {
 	cfg    *Config
-	t3     *T3
 	store  *Store
 	now    time.Time
 	Places []*Place
-	T3Err  error // T3's list couldn't be read: places show without it
 
 	exports     map[string]*Export // each other machine's own list, by name
 	MachineErrs map[string]error   // the machines that couldn't be reached
@@ -79,21 +72,10 @@ func placeKey(h Host, p string) string {
 	return h.ID() + ":" + p
 }
 
-// machineOf is what T3 calls the machine a kind's host is, "" when unknown.
-func (ix *Index) machineOf(k *Kind) string {
-	if k.Machine != "" {
-		return k.Machine
-	}
-	if k.host.ID() == "local" {
-		return ix.t3.Me()
-	}
-	return ""
-}
-
 // buildIndex lists every place. local leaves the other machines out, which
 // is how another t3p asks this one for its own.
-func buildIndex(cfg *Config, t3 *T3, store *Store, details, local bool) *Index {
-	ix := &Index{cfg: cfg, t3: t3, store: store, now: time.Now(),
+func buildIndex(cfg *Config, store *Store, details, local bool) *Index {
+	ix := &Index{cfg: cfg, store: store, now: time.Now(),
 		exports: map[string]*Export{}, MachineErrs: map[string]error{}}
 	byKey := map[string]*Place{}
 	add := func(p *Place) *Place {
@@ -118,13 +100,12 @@ func buildIndex(cfg *Config, t3 *T3, store *Store, details, local bool) *Index {
 					continue
 				}
 				add(&Place{Key: placeKey(k.host, f.Path), Name: baseName(f.Path), Kind: k.Name,
-					Host: k.host.ID(), Path: f.Path, Exists: true, kind: k, host: k.host, t3Order: -1})
+					Host: k.host.ID(), Path: f.Path, Exists: true, kind: k, host: k.host})
 			}
 		}
 	}
 
 	// 1b. Each other machine's places, from its own t3p, asked in parallel.
-	remoteByPath := map[string]map[string]*Place{}
 	if !local {
 		type got struct {
 			m       *Machine
@@ -148,98 +129,36 @@ func buildIndex(cfg *Config, t3 *T3, store *Store, details, local bool) *Index {
 				continue
 			}
 			ix.exports[g.m.Name] = g.ex
-			remoteByPath[g.m.Name] = map[string]*Place{}
 			for _, q := range g.ex.Places {
 				p := *q
 				p.remoteKey, p.Key = q.Key, "m:"+g.m.Name+":"+q.Key
 				p.Owner, p.Machine, p.owner, p.Offline = g.m.Name, g.m.Name, g.m, g.offline
-				p.T3, p.Activity, p.t3Order = "", "", -1 // joined below, from tr3x
 				add(&p)
-				remoteByPath[g.m.Name][p.Path] = byKey[p.Key]
 			}
 		}
 	}
 
-	// 2. T3's projects, joined to those folders by machine and exact path.
-	projects, err := t3.Projects()
-	ix.T3Err = err
-	me := t3.Me()
-	for _, tp := range projects {
-		var hit *Place
-		if ex := ix.exports[tp.Machine]; ex != nil {
-			hit = remoteByPath[tp.Machine][ex.expand(tp.Path)]
-		}
-		for _, k := range cfg.Kinds {
-			if hit != nil {
-				break
-			}
-			m := ix.machineOf(k)
-			if m == "" || m != tp.Machine {
-				continue
-			}
-			full := k.host.Expand(tp.Path)
-			if p := byKey[placeKey(k.host, full)]; p != nil {
-				hit = p
-				break
-			}
-			// A T3 project directly in a root is that kind even when it
-			// isn't what the kind detects (a plain folder in a git kind).
-			if k.inRoot(full) {
-				hit = add(&Place{Key: placeKey(k.host, full), Name: baseName(full), Kind: k.Name,
-					Host: k.host.ID(), Path: full, Exists: k.host.IsDir(full), kind: k, host: k.host})
-				break
-			}
-		}
-		if hit == nil {
-			if tp.Machine != "" && tp.Machine == me {
-				full := localHost{}.Expand(tp.Path)
-				hit = add(&Place{Key: full, Name: tp.Title, Host: "local", Path: full,
-					Exists: localHost{}.IsDir(full), host: localHost{}})
-			} else {
-				hit = add(&Place{Key: "t3:" + tp.ID, Name: tp.Title, Path: tp.Path, Machine: tp.Machine,
-					Exists: true, Remote: true})
-			}
-		}
-		if hit.T3 == "" {
-			hit.T3, hit.Activity, hit.t3Order = tp.ID, tp.Detail, tp.Order
-			if tp.Machine != me {
-				hit.Machine = tp.Machine
-			}
-			if hit.kind == nil && tp.Title != "" {
-				hit.Name = tp.Title
-			}
-		}
-	}
-
-	// 3. What t3p remembers, and what follows from it.
+	// 2. What t3p remembers, and what follows from it. Another machine's
+	// places come worked out by its own t3p.
 	for _, p := range ix.Places {
-		if isScratch(p.Path) {
-			p.Scratch, p.Name = true, "No project"
-		}
-		if p.owner != nil { // its machine worked these out; add T3's activity
-			if t := t3Ago(p.Activity, ix.now); !t.IsZero() && (p.Last == nil || t.After(*p.Last)) {
-				p.Last = &t
-			}
+		if p.owner != nil {
 			continue
 		}
 		p.Meta = store.peek(p.Key)
-		if p.host != nil {
-			p.Display = p.host.Display(p.Path)
-		} else {
-			p.Display = p.Path
-		}
-		if t := t3Ago(p.Activity, ix.now); !t.IsZero() {
-			p.Last = &t
-		}
+		p.Display = p.host.Display(p.Path)
 		ix.due(p)
 	}
+
+	// 3. When an agent last worked in each place: the newest Atuin thread
+	// whose folder is the place or inside it.
+	ix.threadActivity(atuinThreads())
 
 	// 4. Git and the README, looked at in parallel.
 	if details {
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, 8)
 		for _, p := range ix.Places {
-			if p.Remote || !p.Exists || p.host == nil {
+			if p.owner != nil || !p.Exists || p.host == nil {
 				continue
 			}
 			wg.Add(1)
@@ -249,10 +168,6 @@ func buildIndex(cfg *Config, t3 *T3, store *Store, details, local bool) *Index {
 				defer func() { <-sem }()
 				p.Git = gitInfo(p.host, p.Path)
 				p.Desc = readmeLine(p.host, p.Path)
-				if p.Note == "" && p.Desc == "" && p.T3 != "" {
-					_, id, _ := strings.Cut(p.T3, "/")
-					p.Thread = ix.t3.LatestThread(p.host, p.Path, id)
-				}
 				if p.Git != nil && p.Git.LastCommit != nil && (p.Last == nil || p.Git.LastCommit.After(*p.Last)) {
 					p.Last = p.Git.LastCommit
 				}
@@ -265,18 +180,33 @@ func buildIndex(cfg *Config, t3 *T3, store *Store, details, local bool) *Index {
 	return ix
 }
 
-// isScratch says whether p is T3's scratch folder, where T3 starts a thread
-// that has no project: <T3 home>/scratch, ~/.t3/scratch by default, on any
-// machine. It belongs to T3: never closed, flagged or counted as nesting.
-func isScratch(p string) bool {
-	p = strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/")
-	if strings.HasSuffix(p, "/.t3/scratch") || p == "~/.t3/scratch" {
-		return true
+// threadActivity gives each of this machine's places the title and time of
+// the newest agent thread in it or in a folder inside it (a worktree, a
+// subfolder). A thread counts for the innermost place that holds it.
+func (ix *Index) threadActivity(threads map[string]atuinThread) {
+	byPath := map[string]*Place{}
+	for _, p := range ix.Places {
+		if p.owner == nil && p.Host == "local" && p.Path != "" {
+			byPath[filepath.Clean(p.Path)] = p
+		}
 	}
-	if h := os.Getenv("T3CODE_HOME"); h != "" {
-		return p == strings.TrimRight(strings.ReplaceAll(h, `\`, "/"), "/")+"/scratch"
+	for _, t := range threads {
+		if t.Cwd == "" || t.Updated.IsZero() {
+			continue
+		}
+		for d := filepath.Clean(t.Cwd); ; d = filepath.Dir(d) {
+			if p := byPath[d]; p != nil {
+				if p.Last == nil || t.Updated.After(*p.Last) {
+					u := t.Updated
+					p.Last, p.Thread = &u, t.Title
+				}
+				break
+			}
+			if parent := filepath.Dir(d); parent == d {
+				break
+			}
+		}
 	}
-	return false
 }
 
 func (k *Kind) accepts(f Folder) bool {
@@ -338,17 +268,11 @@ func (ix *Index) due(p *Place) {
 }
 
 // sort: open before parked before closed; overdue, then soonest due; then
-// what T3 has before what it doesn't; then the latest activity; then by name.
+// the latest activity; then by name.
 func (ix *Index) sort() {
 	rank := map[string]int{"open": 0, "parked": 1, "closed": 2}
 	sort.SliceStable(ix.Places, func(i, j int) bool {
 		a, b := ix.Places[i], ix.Places[j]
-		if a.Scratch != b.Scratch { // no project first, as T3 lists it
-			return a.Scratch
-		}
-		if a.Scratch && (a.Machine == "") != (b.Machine == "") { // this machine's first
-			return a.Machine == ""
-		}
 		if ra, rb := rank[a.status()], rank[b.status()]; ra != rb {
 			return ra < rb
 		}
@@ -361,9 +285,6 @@ func (ix *Index) sort() {
 		if a.Due != nil && !a.Due.Equal(*b.Due) {
 			return a.Due.Before(*b.Due)
 		}
-		if (a.T3 != "") != (b.T3 != "") {
-			return a.T3 != ""
-		}
 		// Latest activity first: a thread or a commit, whichever is newer.
 		if (a.Last != nil) != (b.Last != nil) {
 			return a.Last != nil
@@ -371,14 +292,11 @@ func (ix *Index) sort() {
 		if a.Last != nil && !a.Last.Equal(*b.Last) {
 			return a.Last.After(*b.Last)
 		}
-		if a.T3 != "" && a.t3Order != b.t3Order {
-			return a.t3Order < b.t3Order
-		}
 		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
 	})
 }
 
-// find resolves what a person typed: a key, a path, a name, or a T3 id.
+// find resolves what a person typed: a key, a path or a name.
 func (ix *Index) find(q string) []*Place {
 	q = strings.TrimSpace(q)
 	for _, p := range ix.Places {
@@ -389,7 +307,7 @@ func (ix *Index) find(q string) []*Place {
 	local := localHost{}.Expand(q)
 	var byName []*Place
 	for _, p := range ix.Places {
-		if p.Path == local && p.Host == "local" || p.T3 == q || (p.T3 != "" && strings.HasSuffix(p.T3, "/"+q)) {
+		if p.Path == local && p.Host == "local" {
 			return []*Place{p}
 		}
 		if strings.EqualFold(p.Name, q) {

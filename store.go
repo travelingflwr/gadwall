@@ -1,8 +1,9 @@
 package main
 
-// What t3p knows that neither the folders nor T3 do: a note for each place,
-// its tags, whether it's open, parked or closed, a case's severity and last
-// update, and the worktree each T3 project was last opened in. One JSON file.
+// What t3p knows that the folders don't: a note for each place, its tags,
+// whether it's open, parked or closed, a case's severity and last update,
+// and small things to remember (the folder New Thread used last). One JSON
+// file.
 
 import (
 	"encoding/json"
@@ -38,7 +39,7 @@ func (m *Meta) ignores(check string) bool {
 
 type Store struct {
 	Places map[string]*Meta  `json:"places"`
-	Last   map[string]string `json:"last"` // T3 project "env/id" → workspace id
+	Last   map[string]string `json:"last"` // what was used last, by purpose
 
 	path string
 }

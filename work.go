@@ -1,7 +1,7 @@
 package main
 
-// What t3p does to a place: make it a T3 project, create one from a
-// template, park, close and reopen it, and the checks Tidy Up raises.
+// What t3p does to a place: say where a thread in it works, create one from
+// a template, park, close and reopen it, and the checks Tidy Up raises.
 
 import (
 	"fmt"
@@ -11,22 +11,23 @@ import (
 	"time"
 )
 
+// Resolved is where a new thread in a place works: its folder, and the
+// folders outside it the agent may also use (the kind's tracks).
 type Resolved struct {
-	Key       string   `json:"key"`
-	Name      string   `json:"name"`
-	Kind      string   `json:"kind,omitempty"`
-	T3        string   `json:"t3,omitempty"`      // "env/project", for tr3x
-	Project   string   `json:"project,omitempty"` // the project id alone
-	Added     bool     `json:"added,omitempty"`   // t3p just added it to T3
-	Worktrees bool     `json:"worktrees"`         // pick among T3's worktrees
-	Last      string   `json:"last,omitempty"`    // the workspace used last
-	Tracked   []string `json:"tracked,omitempty"`
-	Skipped   []string `json:"skipped,omitempty"` // tracks that couldn't be reached
+	Key     string   `json:"key"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind,omitempty"`
+	Path    string   `json:"path"`
+	Display string   `json:"display,omitempty"`
+	Host    string   `json:"host,omitempty"`    // "local", or a kind's other host (WSL)
+	Machine string   `json:"machine,omitempty"` // set when the place is another machine's
+	Dirs    []string `json:"dirs,omitempty"`    // tracked folders that could be reached
+	Skipped []string `json:"skipped,omitempty"` // tracked folders that couldn't
 }
 
 var leadingDigits = regexp.MustCompile(`^\d+`)
 
-// tracks lists the folders outside p that T3 should also work in: the
+// tracks lists the folders outside p that a thread in it also works in: the
 // kind's track patterns for p, and for each name in its related file. Only
 // the reachable ones are returned; the rest are skipped, never walked.
 func (ix *Index) tracks(p *Place) (ok, skipped []string) {
@@ -74,63 +75,29 @@ func joinOn(h Host, dir, name string) string {
 	return strings.TrimRight(dir, "/") + "/" + name
 }
 
-// resolve makes p a T3 project if it isn't one, and says how to open a
-// thread in it.
+// resolve says where a thread in p works. Starting one there reopens a
+// closed place. Another machine's place is resolved by its own t3p.
 func (ix *Index) resolve(p *Place) (*Resolved, error) {
-	if p.owner != nil && p.T3 == "" { // its machine adds it to T3 there
+	if p.owner != nil {
 		out, err := ix.forward(p, "resolve", "\x00key")
 		if err != nil {
 			return nil, err
 		}
 		return ix.adopt(p.owner, out)
 	}
-	r := &Resolved{Key: p.Key, Name: p.Name, Kind: p.Kind, T3: p.T3}
-	switch {
-	case p.Scratch:
-		r.Worktrees = false
-	case p.kind != nil:
-		r.Worktrees = p.kind.worktrees()
-	default:
-		r.Worktrees = p.Git != nil || p.Remote
+	if p.host == nil {
+		return nil, fmt.Errorf("%s isn't on this machine", p.Name)
 	}
-	if p.owner != nil { // already in T3: nothing to do there
-		r.Last = ix.store.Last[p.T3]
-		_, r.Project, _ = strings.Cut(p.T3, "/")
-		return r, nil
+	if !p.Exists || !p.host.IsDir(p.Path) {
+		return nil, fmt.Errorf("%s doesn't exist", p.Display)
 	}
-	if p.T3 == "" {
-		if p.Remote || p.host == nil {
-			return nil, fmt.Errorf("%s isn't on this machine", p.Name)
-		}
-		if !p.Exists {
-			return nil, fmt.Errorf("%s doesn't exist", p.Display)
-		}
-		machine := ix.t3.Me()
-		if p.kind != nil {
-			machine = ix.machineOf(p.kind)
-		}
-		r.Tracked, r.Skipped = ix.tracks(p)
-		id, err := ix.t3.Add(p.host, machine, p.Path, r.Tracked)
-		if err != nil {
-			return nil, err
-		}
-		r.Added, r.Project = true, id
-		// tr3x names the environment too, which its composer needs.
-		if list, err := ix.t3.Projects(); err == nil {
-			for _, tp := range list {
-				if tp.projectID() == id {
-					r.T3 = tp.ID
-				}
-			}
-		}
-		p.T3 = r.T3
-		if p.Status == "closed" {
-			ix.store.meta(p.Key).Status = ""
-		}
+	r := &Resolved{Key: p.Key, Name: p.Name, Kind: p.Kind, Path: p.Path, Display: p.Display, Host: p.host.ID()}
+	if r.Display == "" {
+		r.Display = p.host.Display(p.Path)
 	}
-	if r.T3 != "" {
-		_, r.Project, _ = strings.Cut(r.T3, "/")
-		r.Last = ix.store.Last[r.T3]
+	r.Dirs, r.Skipped = ix.tracks(p)
+	if p.Status == "closed" {
+		ix.store.meta(p.Key).Status = ""
 	}
 	return r, nil
 }
@@ -138,7 +105,7 @@ func (ix *Index) resolve(p *Place) (*Resolved, error) {
 var badName = regexp.MustCompile(`[/\\:*?"<>|]`)
 
 // create makes a new place of kind k called name, from the kind's template,
-// and makes it a T3 project.
+// and says where a thread in it works.
 func (ix *Index) create(k *Kind, name string, sev int) (*Resolved, error) {
 	name = strings.TrimSpace(name)
 	switch {
@@ -177,36 +144,14 @@ func (ix *Index) create(k *Kind, name string, sev int) (*Resolved, error) {
 	return ix.resolve(p)
 }
 
-// close marks p closed, so it leaves the picker, and takes it off T3's list
-// when T3 allows. Nothing is deleted: the folder is never touched, and t3p
-// never passes --force, so T3 refuses to remove a project that has threads
-// (archived ones too). Then T3 keeps it, and close says so.
+// close marks p closed, so it leaves the picker. Nothing is deleted: the
+// folder is never touched.
 func (ix *Index) close(p *Place) (string, error) {
-	if p.Scratch {
-		return "", fmt.Errorf("No project is T3's own place for threads without a project; it can't be closed")
-	}
-	if p.Remote || p.host == nil {
-		if p.T3 != "" {
-			return "", fmt.Errorf("%s is on %s; close it there", p.Name, p.Machine)
-		}
+	if p.host == nil {
 		return "", fmt.Errorf("%s isn't on this machine", p.Name)
 	}
-	msg := "Closed " + p.Name + "."
-	if p.T3 != "" {
-		_, id, _ := strings.Cut(p.T3, "/")
-		err := ix.t3.Remove(p.host, id)
-		switch {
-		case err == nil:
-			msg = "Closed " + p.Name + " and took it off T3's list. Its folder is untouched."
-			delete(ix.store.Last, p.T3)
-		case strings.Contains(err.Error(), "is not empty"):
-			msg = "Closed " + p.Name + " in t3p. T3 keeps the project because it has threads; nothing was removed."
-		default:
-			return "", err
-		}
-	}
 	ix.store.meta(p.Key).Status = "closed"
-	return msg, nil
+	return "Closed " + p.Name + ". Its folder is untouched.", nil
 }
 
 // ---- Today's Board -------------------------------------------------------
@@ -220,8 +165,8 @@ type BoardRow struct {
 // due within a day (kinds with a cadence, like cases), then work that's
 // unfinished (uncommitted or unpushed, touched in the last 30 days), then
 // what was active this week.
-// Each place is listed once, in its most pressing section. Parked, closed,
-// offline and T3's scratch stay off it.
+// Each place is listed once, in its most pressing section. Parked, closed
+// and offline places stay off it.
 func board(ix *Index, now time.Time) []BoardRow {
 	sections := []struct {
 		name string
@@ -240,7 +185,7 @@ func board(ix *Index, now time.Time) []BoardRow {
 	all := rows(ix, ix.Places)
 	for _, s := range sections {
 		for i, p := range ix.Places {
-			if shown[p] || p.Scratch || p.Offline || p.status() != "open" || !s.in(p) {
+			if shown[p] || p.Offline || p.status() != "open" || !s.in(p) {
 				continue
 			}
 			shown[p] = true
@@ -255,7 +200,7 @@ func board(ix *Index, now time.Time) []BoardRow {
 // ---- Tidy Up -------------------------------------------------------------
 
 type Fix struct {
-	ID    string `json:"id"` // add, park, close, open, updated, ignore
+	ID    string `json:"id"` // park, close, open, updated, ignore
 	Title string `json:"title"`
 }
 
@@ -268,9 +213,8 @@ type Finding struct {
 }
 
 var fixTitles = map[string]string{
-	"add":     "Add to T3",
 	"park":    "Park it",
-	"close":   "Close it (out of the picker; off T3's list if it has no threads; nothing is deleted)",
+	"close":   "Close it (out of the picker; nothing is deleted)",
 	"open":    "Reopen it",
 	"updated": "I've just sent an update",
 	"ignore":  "Leave it, and don't ask again",
@@ -292,53 +236,25 @@ func (ix *Index) checks(reach bool) []Finding {
 			out = append(out, Finding{Check: check, Key: p.Key, Name: p.Name, Text: text, Fixes: f})
 		}
 	}
-	local := []*Place{}
 	for _, p := range ix.Places {
-		if p.T3 != "" && !p.Remote && p.Exists {
-			local = append(local, p)
-		}
-	}
-	for _, p := range ix.Places {
-		if p.Offline || p.Scratch {
-			continue // an old list, or T3's own scratch: nothing to tidy
+		if p.Offline {
+			continue // an old list: nothing to tidy
 		}
 		open := p.status() == "open"
-		switch {
-		case p.Overdue:
+		if p.Overdue {
 			raise(p, "overdue", fmt.Sprintf("update overdue by %s (Sev %d)", span(ix.now.Sub(*p.Due)), p.Sev),
 				fixes("updated", "park"))
-		case p.T3 != "" && !p.Remote && !p.Exists:
-			raise(p, "orphan", "in T3, but its folder is gone: "+p.Display, fixes("close", "ignore"))
 		}
-		if p.Kind != "" && p.T3 == "" && p.Exists && open {
-			raise(p, "untracked", "a "+p.Kind+" T3 doesn't have", fixes("add", "park", "ignore"))
-		}
-		if p.T3 != "" && open && p.Last != nil && ix.now.Sub(*p.Last) > ix.cfg.stale {
+		if open && p.Last != nil && ix.now.Sub(*p.Last) > ix.cfg.stale {
 			raise(p, "stale", "nothing for "+span(ix.now.Sub(*p.Last)), fixes("park", "close", "ignore"))
 		}
-		if p.T3 != "" && !p.Remote && p.Exists {
-			n := 0
-			for _, q := range local {
-				if q != p && !q.Scratch && q.Owner == p.Owner && q.Host == p.Host && within(q.Path, p.Path) {
-					n++
-				}
-			}
-			if n > 0 {
-				others := "others"
-				if n == 1 {
-					others = "other"
-				}
-				raise(p, "nested", fmt.Sprintf("a T3 project holding %d %s; a thread in any folder inside it lands here", n, others),
-					fixes("close", "ignore"))
-			}
-		}
-		if reach && open && p.kind != nil && p.owner == nil && len(p.kind.Track) > 0 && p.T3 != "" {
+		if reach && open && p.kind != nil && p.owner == nil && len(p.kind.Track) > 0 {
 			if _, skipped := ix.tracks(p); len(skipped) > 0 {
 				raise(p, "unreachable", "can't reach "+strings.Join(skipped, ", "), fixes("ignore"))
 			}
 		}
 	}
-	order := map[string]int{"overdue": 0, "orphan": 1, "unreachable": 3, "nested": 4, "stale": 5, "untracked": 6}
+	order := map[string]int{"overdue": 0, "unreachable": 1, "stale": 2}
 	sort.SliceStable(out, func(i, j int) bool { return order[out[i].Check] < order[out[j].Check] })
 	return out
 }

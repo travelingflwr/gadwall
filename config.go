@@ -20,24 +20,23 @@ import (
 )
 
 type Kind struct {
-	Name    string   `toml:"name"`    // singular: "case"
-	Plural  string   `toml:"plural"`  // "cases"; default Name+"s"
-	Host    string   `toml:"host"`    // "" for this machine, "wsl" or "wsl:<distro>"
-	Machine string   `toml:"machine"` // what T3 calls that host; default: this machine
-	Roots   []string `toml:"roots"`   // folders whose children are this kind
-	Detect  string   `toml:"detect"`  // "git" (a repository, the default) or "any" folder
-	Match   string   `toml:"match"`   // a regexp a folder's name must match
+	Name   string   `toml:"name"`   // singular: "case"
+	Plural string   `toml:"plural"` // "cases"; default Name+"s"
+	Host   string   `toml:"host"`   // "" for this machine, "wsl" or "wsl:<distro>"
+	Roots  []string `toml:"roots"`  // folders whose children are this kind
+	Detect string   `toml:"detect"` // "git" (a repository, the default) or "any" folder
+	Match  string   `toml:"match"`  // a regexp a folder's name must match
 	// Creating one: `t3p new <kind> <name>` copies Template into the first root.
 	Create   bool   `toml:"create"`
 	Template string `toml:"template"`
-	// Folders outside the place it also works in, given to T3 with --track.
+	// Folders outside the place a thread in it also works in, given to the
+	// agent with --add-dir.
 	// {name} is the folder's name, {number} its leading digits.
 	Track   []string `toml:"track"`
 	Related string   `toml:"related"` // a file in the folder listing related names, whose tracks apply too
 	// How often each severity needs an update, as Go durations or "5d".
 	// A kind with a cadence has due dates.
-	Cadence   map[string]string `toml:"cadence"`
-	Worktrees *bool             `toml:"worktrees"` // offer T3's worktrees; default: true for git
+	Cadence map[string]string `toml:"cadence"`
 
 	re      *regexp.Regexp
 	cadence map[int]time.Duration
@@ -176,14 +175,6 @@ func (cfg *Config) prepare() error {
 	return nil
 }
 
-// worktrees says whether a new thread in this kind picks among T3's worktrees.
-func (k *Kind) worktrees() bool {
-	if k.Worktrees != nil {
-		return *k.Worktrees
-	}
-	return k.Detect == "git"
-}
-
 // severities lists the kind's severities, lowest number first.
 func (k *Kind) severities() []int {
 	var out []int
@@ -235,11 +226,11 @@ name  = "project"
 roots = ["~/Projects"]
 detect = "git"        # git: only repositories. any: every folder.
 
-# Other machines, each running its own t3p (and the t3 CLI). Their places are
+# Other machines, each running its own t3p. Their places are
 # listed here and changed there; nothing is copied between machines.
 #
 # [[machine]]
-# name = "buildbox"        # as T3 names it (tr3x envs)
+# name = "buildbox"        # what to call it
 # ssh  = "buildbox"        # the ssh destination; default name
 # t3p  = "~/.local/bin/t3p"
 
@@ -249,14 +240,12 @@ detect = "git"        # git: only repositories. any: every folder.
 # [[kind]]
 # name     = "case"
 # host     = "wsl"                        # this machine's WSL (or "wsl:Ubuntu"); omit for here
-# machine  = ""                           # what T3 calls that host, if not this machine
 # roots    = ["~/Claude_Work"]
 # detect   = "any"
 # match    = '^\d{6,}'                    # folder names start with the case number
 # create   = true
 # template = "~/Claude_Work/.template"
-# track    = ["/mnt/t/upload/ftp/{number}"]
+# track    = ["/mnt/t/upload/ftp/{number}"]  # also given to the agent (--add-dir)
 # related  = "RELATED"                    # a file listing related case numbers
 # cadence  = { 1 = "24h", 2 = "48h", 3 = "5d", 4 = "7d" }
-# worktrees = false
 `

@@ -1,7 +1,8 @@
-// t3p keeps track of your work in T3 Code: the projects, cases or whatever
-// kinds of work you define, which of them T3 has, what each one is, and
-// what state it's in. Rex's palette (t3p.lua) is its main face; everything
-// it shows comes from here, as JSON.
+// t3p keeps track of your work: the projects, cases or whatever kinds of
+// work you define, what each one is and what state it's in, and the agent
+// threads (Claude Code, Codex, OpenCode) running on it in Rex tabs. Rex's
+// palette (t3p.lua) is its main face; everything it shows comes from here,
+// as JSON.
 package main
 
 import (
@@ -18,17 +19,16 @@ import (
 
 const version = "0.1.0"
 
-const usage = `t3p: your work in T3 Code, by kind.
+const usage = `t3p: your work, by kind, and the agent threads on it.
 
   t3p ls [--kind K] [--all] [--json]     everything, most pressing first
   t3p rows [--kind K] [--all]            the same, as Rex palette rows
   t3p kinds [--json]                     the kinds of work this machine has
-  t3p resolve [--kind K] <place|folder>  make it a T3 project if needed; print how to open it
-  t3p new <kind> <name> [--sev N] [--machine M]  create one from the kind's template, add it to T3
+  t3p resolve [--kind K] <place|folder>  where a thread in it works: its folder and tracked ones
+  t3p new <kind> <name> [--sev N] [--machine M]  create one from the kind's template
   t3p note <place> [text…] [--clear]     a one-line note: what is this?
   t3p tag <place> +tag -tag …
-  t3p park | open | close <place>        close: out of the picker, off T3's list if it has no
-                                         threads. Nothing is ever deleted; --force is never used
+  t3p park | open | close <place>        close: out of the picker. Nothing is ever deleted
   t3p sev <place> <N>                    a severity, for kinds with a cadence
   t3p updated <place>                    you just sent an update: the next one is due from now
   t3p check [--json] [--reach]           what needs tidying up (--reach also checks shares)
@@ -36,9 +36,8 @@ const usage = `t3p: your work in T3 Code, by kind.
   t3p ignore <place> <check>             don't raise that check for it again
   t3p browse [--kind K] [dir]            folders, for the palette's folder browser
   t3p mkdir [--kind K] [--git] <dir> <name>  a new folder in dir (--git: a repository)
-  t3p last <env/project> [workspace]     the worktree a project was last opened in
   t3p threads [--json|--rows]            agent threads in Rex tabs, on every host, newest first
-  t3p threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode]
+  t3p threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode] [--add-dir D]…
                                          a tab in that topic's session, running the agent there
   t3p threads topics [--current S] | places | agents   New Thread's choices, as palette rows
   t3p threads go --client APP --session S [--window W] [--host H]   show one in a Rex app
@@ -99,7 +98,6 @@ func (a args) has(name string) bool { return a.flags[name] != "" && a.flags[name
 
 type env struct {
 	cfg   *Config
-	t3    *T3
 	store *Store
 	local bool // --local: this machine's places only, for another t3p
 }
@@ -113,10 +111,10 @@ func setup() (*env, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &env{cfg: cfg, t3: findT3(), store: store}, nil
+	return &env{cfg: cfg, store: store}, nil
 }
 
-func (e *env) index(details bool) *Index { return buildIndex(e.cfg, e.t3, e.store, details, e.local) }
+func (e *env) index(details bool) *Index { return buildIndex(e.cfg, e.store, details, e.local) }
 
 // one finds exactly one place for q.
 func (ix *Index) one(q string) (*Place, error) {
@@ -238,7 +236,7 @@ func run(argv []string) error {
 		// This machine's own places, for another machine's t3p.
 		e.local = true
 		ix := e.index(true)
-		return printJSON(Export{Machine: e.t3.Me(), Home: localHost{}.Home(), Version: version,
+		return printJSON(Export{Machine: localMachineName(), Home: localHost{}.Home(), Version: version,
 			Kinds: e.cfg.kindInfos(), Places: filterPlaces(ix, "", true), At: time.Now()})
 
 	case "resolve":
@@ -248,8 +246,8 @@ func run(argv []string) error {
 		ix := e.index(true)
 		p, err := ix.one(a.pos[0])
 		if err != nil {
-			// Any folder can become a T3 project (Add Folder…): on the
-			// --kind's host, as that kind, else here with no kind.
+			// Any folder will do (Other Folder…): on the --kind's host, as
+			// that kind, else here with no kind.
 			var k *Kind
 			var h Host = localHost{}
 			if name := a.flags["kind"]; name != "" {
@@ -421,17 +419,6 @@ func run(argv []string) error {
 			return nil
 		})
 
-	case "last":
-		if err := need(1, "<env/project> [workspace]"); err != nil {
-			return err
-		}
-		if len(a.pos) == 1 {
-			fmt.Println(e.store.Last[a.pos[0]])
-			return nil
-		}
-		e.store.Last[a.pos[0]] = a.pos[1]
-		return e.store.save()
-
 	case "mkdir":
 		if err := need(2, "[--kind K] [--git] <dir> <name>"); err != nil {
 			return err
@@ -536,9 +523,7 @@ func facts(ix *Index, p *Place) []string {
 		}
 		f = append(f, b)
 	}
-	if p.T3 == "" {
-		f = append(f, "add to T3")
-	} else if !p.Exists {
+	if !p.Exists {
 		f = append(f, "folder gone")
 	} else if p.Last != nil {
 		f = append(f, ago(ix.now.Sub(*p.Last)))
@@ -547,7 +532,7 @@ func facts(ix *Index, p *Place) []string {
 }
 
 // whatItIs is the best answer to "what was this?": a note, the README's
-// first line, the newest thread's title, or at least where it is.
+// first line, the newest agent thread's title, or at least where it is.
 func whatItIs(p *Place) string {
 	switch {
 	case p.Note != "":
@@ -570,18 +555,8 @@ func rows(ix *Index, places []*Place) []Row {
 		if len(p.Tags) > 0 {
 			sub += " · #" + strings.Join(p.Tags, " #")
 		}
-		if p.Scratch {
-			title, sub := "New thread, no project", "A thread that isn't in any project"
-			if p.Machine != "" {
-				sub += " · " + p.Machine
-			}
-			out = append(out, Row{ID: p.Key, Title: title, Subtitle: sub, Icon: "plus"})
-			continue
-		}
 		icon := "folder"
-		if p.T3 == "" {
-			icon = "plus"
-		} else if p.Git != nil {
+		if p.Git != nil {
 			icon = "branch"
 		}
 		out = append(out, Row{ID: p.Key, Title: p.Name, Subtitle: sub, Detail: strings.Join(facts(ix, p), " · "), Icon: icon})
@@ -590,9 +565,6 @@ func rows(ix *Index, places []*Place) []Row {
 }
 
 func printTable(ix *Index, places []*Place) {
-	if ix.T3Err != nil {
-		fmt.Fprintln(os.Stderr, "t3p: without T3's list:", ix.T3Err)
-	}
 	for name, err := range ix.MachineErrs {
 		fmt.Fprintf(os.Stderr, "t3p: %s: showing its last list (%v)\n", name, err)
 	}
@@ -734,30 +706,11 @@ func doctor(e *env) error {
 	} else {
 		say(true, "config: none, so one kind (project, in ~/Projects)", "")
 	}
-	switch {
-	case e.t3.tr3x != "":
-		say(true, "tr3x: "+e.t3.tr3x, "")
-	case e.local:
-		// Another machine's t3p is asking: tr3x is only needed where you
-		// work from, which lists every machine's T3 projects already.
-		fmt.Println("– tr3x: not here, and not needed: the machine asking has it")
-	default:
-		say(false, "tr3x: not found",
-			"Install tr3x, or set T3P_TR3X. Without it t3p can add folders to T3 but not list T3's projects.")
-	}
-	say(e.t3.t3 != "", "t3 CLI: "+orDefault(e.t3.t3, "not found"), "Install T3 Code's CLI, or set T3P_T3.")
-	if e.t3.tr3x != "" {
-		me := e.t3.Me()
-		say(me != "", "this machine in T3: "+orDefault(me, "unknown"), "Run tr3x doctor.")
-		_, err := e.t3.Projects()
-		msg := "T3's projects"
-		if err != nil {
-			msg += ": " + err.Error()
-		} else {
-			msg += fmt.Sprintf(": %d", len(e.t3.list))
-		}
-		say(err == nil, msg, "Run tr3x doctor.")
-	}
+	rex := rexBin()
+	say(rex != "", "rex: "+orDefault(rex, "not found"), "Install Rex, or set T3P_REX. New Thread and Go to Thread need it.")
+	atuin := atuinBin()
+	say(atuin != "", "atuin: "+orDefault(atuin, "not found"),
+		"Install Atuin 18.24 or later with Threads on, or set T3P_ATUIN. Without it threads have no titles and places no last activity.")
 	for _, k := range e.cfg.Kinds {
 		for _, r := range k.Roots {
 			full := k.host.Expand(r)
@@ -768,15 +721,11 @@ func doctor(e *env) error {
 			t := k.host.Expand(k.Template)
 			say(k.host.IsDir(t), k.Name+" template: "+k.host.Display(t), "New ones start empty until it exists.")
 		}
-		if k.host.ID() != "local" && k.Machine == "" {
-			say(false, k.Name+": which T3 environment is "+k.host.ID()+"?",
-				`Set machine = "<name>" for the kind, as T3 names that environment, so its projects join up.`)
-		}
 	}
 	for _, m := range e.cfg.Machines {
 		out, err := m.run(30*time.Second, "version")
 		say(err == nil, fmt.Sprintf("machine %s: %s", m.Name, orDefault(strings.TrimSpace(out), fmt.Sprint(err))),
-			"t3p and the t3 CLI must be on "+m.Name+" (t3p at "+orDefault(m.T3P, "~/.local/bin/t3p")+"), and `ssh "+orDefault(m.SSH, m.Name)+"` must work without a password.")
+			"t3p must be on "+m.Name+" (at "+orDefault(m.T3P, "~/.local/bin/t3p")+"), and `ssh "+orDefault(m.SSH, m.Name)+"` must work without a password.")
 		if err == nil {
 			rep, derr := m.run(60*time.Second, "doctor")
 			for _, line := range strings.Split(strings.TrimSpace(rep), "\n") {

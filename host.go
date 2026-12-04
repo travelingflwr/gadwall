@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -208,7 +209,7 @@ func (h *wslHost) ID() string {
 }
 
 // argv runs a program in the distro with its login shell's PATH, which is
-// where t3 and git are. The program and its arguments go as arguments to
+// where git and the agents are. The program and its arguments go as arguments to
 // `exec "$@"`, never into the script, so nothing needs quoting.
 func (h *wslHost) argv(args ...string) []string {
 	a := []string{"wsl.exe"}
@@ -346,4 +347,31 @@ func within(p, root string) bool {
 		sep = `\`
 	}
 	return strings.HasPrefix(p, strings.TrimSuffix(root, sep)+sep)
+}
+
+// findTool is $env, else the first candidate that exists, else name on the
+// PATH, else "".
+func findTool(envName, name string, candidates []string) string {
+	if p := os.Getenv(envName); p != "" {
+		return p
+	}
+	for _, c := range candidates {
+		c = strings.Replace(c, "%APPDATA%", os.Getenv("APPDATA"), 1)
+		c = localHost{}.Expand(c)
+		if st, err := os.Stat(c); err == nil && !st.IsDir() {
+			return c
+		}
+	}
+	if p, err := exec.LookPath(name); err == nil {
+		return p
+	}
+	return ""
+}
+
+// exeName is name with .exe on Windows.
+func exeName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }

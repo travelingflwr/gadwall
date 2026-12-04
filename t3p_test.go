@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,9 +13,8 @@ import (
 	"time"
 )
 
-// world is a fake machine: a home with folders, a fake tr3x that lists the
-// projects in $T3P_FAKE/projects.json, and a fake t3 that logs its arguments
-// to $T3P_FAKE/t3.log and adds projects.
+// world is a fake machine: a home with folders, and a fake atuin that lists
+// the agent threads written with w.threads.
 type world struct {
 	t    *testing.T
 	home string
@@ -28,25 +29,8 @@ func newWorld(t *testing.T) *world {
 	t.Setenv("HOME", w.home)
 	t.Setenv("T3P_CONFIG_DIR", filepath.Join(w.home, ".config", "t3p"))
 	t.Setenv("T3P_STATE_DIR", filepath.Join(w.home, ".local", "state", "t3p"))
-	w.script("tr3x", `case "$1" in
-  projects) cat "`+w.fake+`/projects.json" ;;
-  envs) printf 'Mac  this Mac  ok\notherbox  over SSH  ok\n' ;;
-  *) exit 1 ;;
-esac`)
-	w.script("t3", `echo "$*" >> "`+w.fake+`/t3.log"
-if [ "$1 $2" = "project add" ]; then
-  for last; do :; done
-  if grep -q "\"$last\"" "`+w.fake+`/exists" 2>/dev/null; then echo "[1] ERROR (#2): ProjectAlreadyExistsError: An active project already exists" >&2; exit 1; fi
-  echo "Added project new1 (x) at $last."
-  printf '[{"id":"envA/new1","title":"x","subtitle":"%s · Mac","detail":"just now"}]' "$last" > "`+w.fake+`/projects.json"
-  exit 0
-fi
-if [ "$1 $2" = "project remove" ] && [ "$3" = busy ]; then echo "[1] ERROR (#2): ProjectNotEmptyError: Project busy is not empty." >&2; exit 1; fi
-if [ "$1 $2" = "project remove" ]; then echo "Removed project $3."; exit 0; fi
-exit 1`)
-	t.Setenv("T3P_TR3X", filepath.Join(w.fake, "tr3x"))
-	t.Setenv("T3P_T3", filepath.Join(w.fake, "t3"))
-	w.projects(`[]`)
+	w.script("atuin", `[ "$1 $2" = "threads list" ] && cat "`+w.fake+`/threads.ndjson" 2>/dev/null`)
+	t.Setenv("T3P_ATUIN", filepath.Join(w.fake, "atuin"))
 	return w
 }
 
@@ -57,8 +41,21 @@ func (w *world) script(name, body string) {
 	}
 }
 
-func (w *world) projects(json string) {
-	os.WriteFile(filepath.Join(w.fake, "projects.json"), []byte(json), 0o644)
+// thread is one agent conversation as Atuin lists it: its folder, its title
+// and how long ago it was last active.
+type thread struct {
+	cwd, title string
+	ago        time.Duration
+}
+
+func (w *world) threads(ts ...thread) {
+	var lines []string
+	for i, t := range ts {
+		b, _ := json.Marshal(map[string]any{"harness": "claude-code", "session_id": fmt.Sprintf("s%d", i),
+			"cwd": t.cwd, "title": t.title, "updated_at": time.Now().Add(-t.ago)})
+		lines = append(lines, string(b))
+	}
+	os.WriteFile(filepath.Join(w.fake, "threads.ndjson"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 }
 
 func (w *world) dir(rel string, git bool) string {
@@ -73,11 +70,6 @@ func (w *world) dir(rel string, git bool) string {
 func (w *world) config(toml string) {
 	os.MkdirAll(filepath.Join(w.home, ".config", "t3p"), 0o755)
 	os.WriteFile(filepath.Join(w.home, ".config", "t3p", "config.toml"), []byte(toml), 0o644)
-}
-
-func (w *world) t3log() string {
-	b, _ := os.ReadFile(filepath.Join(w.fake, "t3.log"))
-	return string(b)
 }
 
 func (w *world) index() (*env, *Index) {
@@ -107,9 +99,6 @@ func TestDefaultsToOneProjectKind(t *testing.T) {
 	if cfg.Found || len(cfg.Kinds) != 1 || cfg.Kinds[0].Name != "project" || cfg.Kinds[0].Plural != "projects" {
 		t.Fatalf("defaults: %+v", cfg.Kinds[0])
 	}
-	if !cfg.Kinds[0].worktrees() {
-		t.Fatal("a git kind offers worktrees")
-	}
 }
 
 func TestConfigKinds(t *testing.T) {
@@ -132,7 +121,7 @@ roots = ["~/eng"]
 		t.Fatal(err)
 	}
 	c := cfg.kind("cases")
-	if c == nil || c.Detect != "any" || c.worktrees() || c.cadence[3] != 5*24*time.Hour {
+	if c == nil || c.Detect != "any" || c.cadence[3] != 5*24*time.Hour {
 		t.Fatalf("case kind: %+v", c)
 	}
 	if got := c.severities(); len(got) != 2 || got[0] != 1 {
@@ -153,12 +142,8 @@ func TestDurationsAndAgo(t *testing.T) {
 			t.Errorf("%s: %v %v", in, got, err)
 		}
 	}
-	now := time.Now()
-	if got := now.Sub(t3Ago("3w ago", now)); got != 21*24*time.Hour {
-		t.Errorf("3w ago: %v", got)
-	}
-	if !t3Ago("", now).IsZero() || t3Ago("just now", now) != now {
-		t.Error("empty and just now")
+	if span(3*time.Hour) != "3h" || span(5*24*time.Hour) != "5d" || ago(time.Second) != "just now" {
+		t.Error("span and ago")
 	}
 }
 
@@ -192,39 +177,43 @@ func TestWSLHost(t *testing.T) {
 	}
 }
 
-func TestIndexJoinsT3ByMachineAndExactPath(t *testing.T) {
+// A place's last activity is its newest agent thread, in it or in a folder
+// inside it, or its last commit; with nothing to say, the thread's title
+// says what it is.
+func TestActivityComesFromAgentThreads(t *testing.T) {
 	w := newWorld(t)
-	w.dir("Projects/known", true)
-	w.dir("Projects/fresh", true)
-	w.dir("Projects/plain", false)
-	w.projects(`[
-	 {"id":"envA/p1","title":"known","subtitle":"~/Projects/known · Mac","detail":"1h ago"},
-	 {"id":"envA/p0","title":"Projects","subtitle":"~/Projects · Mac","detail":"2h ago"},
-	 {"id":"envB/r1","title":"fresh","subtitle":"~/Projects/fresh · otherbox","detail":"5m ago"},
-	 {"id":"envA/gone","title":"gone","subtitle":"~/Projects/gone · Mac","detail":"9mo ago"}]`)
-	_, ix := w.index()
-	// Latest activity first (otherbox's fresh, 5m ago); T3's before the rest.
-	if got := names(ix.Places); got != "fresh,known,Projects,gone,fresh" {
-		t.Fatalf("order: %s", got)
+	a := w.dir("Projects/a", true)
+	w.dir("Projects/a/sub", false)
+	w.dir("Projects/b", true)
+	told := w.dir("Projects/told", true)
+	os.WriteFile(filepath.Join(told, "README.md"), []byte("Has a README.\n"), 0o644)
+	w.threads(
+		thread{a, "Older one", 48 * time.Hour},
+		thread{filepath.Join(a, "sub"), "Jeep Repair Planning", time.Hour},
+		thread{told, "Not shown", 3 * time.Hour},
+		thread{"/elsewhere", "Not a place", time.Minute})
+	e, _ := w.index()
+	ix := e.index(true)
+	if got := names(ix.Places); got != "a,told,b" {
+		t.Fatalf("latest activity first: %s", got)
 	}
-	byKey := map[string]*Place{}
-	for _, p := range ix.Places {
-		byKey[p.Key] = p
+	pa, _ := ix.one("a")
+	if pa.Thread != "Jeep Repair Planning" || pa.Last == nil || ix.now.Sub(*pa.Last) > 2*time.Hour {
+		t.Fatalf("a: %q %v", pa.Thread, pa.Last)
 	}
-	local := byKey[filepath.Join(w.home, "Projects/fresh")]
-	if local == nil || local.T3 != "" {
-		t.Fatal("otherbox's ~/Projects/fresh must not join this machine's")
+	if whatItIs(pa) != "Last thread: Jeep Repair Planning" {
+		t.Fatalf("what a is: %q", whatItIs(pa))
 	}
-	if r := byKey["t3:envB/r1"]; r == nil || !r.Remote || r.Machine != "otherbox" {
-		t.Fatalf("remote: %+v", r)
+	pt, _ := ix.one("told")
+	if whatItIs(pt) != "Has a README." {
+		t.Fatal("a README line wins over a thread's title")
 	}
-	gone := byKey[filepath.Join(w.home, "Projects/gone")]
-	if gone == nil || gone.Exists || gone.Kind != "project" {
-		t.Fatalf("a T3 project in a root whose folder is gone: %+v", gone)
+	if pb, _ := ix.one("b"); pb.Last != nil {
+		t.Fatal("b has no thread and no commit")
 	}
 }
 
-func TestResolveAddsAFolderWithItsTracks(t *testing.T) {
+func TestResolveGivesTheAgentTrackedFolders(t *testing.T) {
 	w := newWorld(t)
 	share := w.dir("share", false)
 	w.dir("share/123456", false)
@@ -247,34 +236,17 @@ related = "RELATED"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Added || r.T3 != "envA/new1" || r.Worktrees {
+	if r.Path != c || r.Host != "local" {
 		t.Fatalf("resolved: %+v", r)
 	}
-	if len(r.Tracked) != 2 || len(r.Skipped) != 1 || !strings.HasSuffix(r.Skipped[0], "888888") {
-		t.Fatalf("tracks: %v skipped %v", r.Tracked, r.Skipped)
+	if strings.Join(r.Dirs, " ") != share+"/123456 "+share+"/777777" || len(r.Skipped) != 1 || !strings.HasSuffix(r.Skipped[0], "888888") {
+		t.Fatalf("tracks: %v skipped %v", r.Dirs, r.Skipped)
 	}
-	if !strings.Contains(w.t3log(), "project add --track "+share+"/123456 --track "+share+"/777777 "+c) {
-		t.Fatalf("t3 args: %s", w.t3log())
-	}
-	_ = e
-}
-
-func TestResolveFindsAnExistingProject(t *testing.T) {
-	w := newWorld(t)
-	dir := w.dir("Projects/known", true)
-	os.WriteFile(filepath.Join(w.fake, "exists"), []byte(`"`+dir+`"`), 0o644)
-	// tr3x lists it only after a moment; until then resolve can't name it.
-	_, ix := w.index()
-	p, _ := ix.one("known")
-	if _, err := ix.resolve(p); err == nil || !strings.Contains(err.Error(), "can't find its id") {
-		t.Fatalf("want a retry message, got %v", err)
-	}
-	w.projects(`[{"id":"envA/p1","title":"known","subtitle":"~/Projects/known · Mac"}]`)
-	_, ix = w.index()
-	p, _ = ix.one("known")
-	r, err := ix.resolve(p)
-	if err != nil || r.Added || r.T3 != "envA/p1" || !r.Worktrees {
-		t.Fatalf("%+v %v", r, err)
+	// Starting a thread in a closed place reopens it.
+	e.store.meta(p.Key).Status = "closed"
+	p.Status = "closed"
+	if _, err := ix.resolve(p); err != nil || e.store.meta(p.Key).Status != "" {
+		t.Fatalf("reopened: %v", err)
 	}
 }
 
@@ -299,7 +271,7 @@ cadence = { 1 = "24h", 2 = "48h" }
 		t.Fatal("a severity the cadence doesn't name is refused")
 	}
 	r, err := ix.create(k, "123456", 2)
-	if err != nil || !r.Added {
+	if err != nil || r.Path != filepath.Join(w.home, "Cases/123456") {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if _, err := os.Stat(filepath.Join(w.home, "Cases/123456/CLAUDE.md")); err != nil {
@@ -328,51 +300,27 @@ cadence = { 1 = "24h", 2 = "48h" }
 
 func TestChecks(t *testing.T) {
 	w := newWorld(t)
-	w.dir("Projects/a", true)
-	w.dir("Projects/b", true)
-	w.projects(`[
-	 {"id":"envA/root","title":"Projects","subtitle":"~/Projects · Mac","detail":"1h ago"},
-	 {"id":"envA/a","title":"a","subtitle":"~/Projects/a · Mac","detail":"200d ago"},
-	 {"id":"envA/gone","title":"gone","subtitle":"~/Projects/gone · Mac","detail":"1d ago"}]`)
+	a := w.dir("Projects/a", true)
+	b := w.dir("Projects/b", true)
+	w.dir("Projects/fresh", true)
+	w.threads(thread{a, "old", 200 * 24 * time.Hour}, thread{b, "old too", 100 * 24 * time.Hour})
 	e, ix := w.index()
 	got := map[string]string{}
 	for _, f := range ix.checks(false) {
 		got[f.Check+":"+f.Name] = f.Text
 	}
-	for _, want := range []string{"orphan:gone", "nested:Projects", "stale:a", "untracked:b"} {
-		if _, ok := got[want]; !ok {
-			t.Errorf("missing %s in %v", want, got)
-		}
+	if len(got) != 2 || got["stale:a"] == "" || got["stale:b"] == "" {
+		t.Fatalf("stale a and b, nothing about fresh: %v", got)
 	}
-	if !strings.Contains(got["nested:Projects"], "holding 1 other;") {
-		t.Errorf("nested counts the T3 projects inside: %q", got["nested:Projects"])
-	}
-	// ignore keeps a check quiet; close takes it off T3's list.
+	// ignore keeps a check quiet.
 	p, _ := ix.one("b")
-	e.store.meta(p.Key).Ignore = []string{"untracked"}
-	gone, _ := ix.one("gone")
-	if _, err := ix.close(gone); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(w.t3log(), "project remove gone") {
-		t.Fatal("close runs t3 project remove")
-	}
+	e.store.meta(p.Key).Ignore = []string{"stale"}
 	e.store.save()
 	_, ix = w.index()
 	for _, f := range ix.checks(false) {
-		if f.Check == "untracked" && f.Name == "b" {
+		if f.Name == "b" {
 			t.Fatal("ignored check came back")
 		}
-	}
-}
-
-func TestRemoteProjectsAreNotClosedHere(t *testing.T) {
-	w := newWorld(t)
-	w.projects(`[{"id":"envB/r","title":"far","subtitle":"~/x · otherbox"}]`)
-	_, ix := w.index()
-	p, _ := ix.one("far")
-	if _, err := ix.close(p); err == nil || !strings.Contains(err.Error(), "otherbox") {
-		t.Fatalf("close on another machine: %v", err)
 	}
 }
 
@@ -420,21 +368,16 @@ func TestMkdir(t *testing.T) {
 	}
 }
 
-// A project with threads: T3 refuses to remove it without --force, which t3p
-// never passes. t3p closes it in its own list and says T3 kept it.
-func TestCloseNeverForcesAndNeverDeletes(t *testing.T) {
+// Close takes a place out of the picker and never touches its folder.
+func TestCloseNeverDeletes(t *testing.T) {
 	w := newWorld(t)
 	dir := w.dir("Projects/busy", true)
 	os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("x"), 0o644)
-	w.projects(`[{"id":"envA/busy","title":"busy","subtitle":"~/Projects/busy · Mac","detail":"1d ago"}]`)
+	w.threads(thread{dir, "old", 200 * 24 * time.Hour})
 	e, ix := w.index()
 	p, _ := ix.one("busy")
-	msg, err := ix.close(p)
-	if err != nil || !strings.Contains(msg, "T3 keeps the project") {
+	if msg, err := ix.close(p); err != nil || !strings.Contains(msg, "untouched") {
 		t.Fatalf("%q %v", msg, err)
-	}
-	if strings.Contains(w.t3log(), "--force") {
-		t.Fatal("never --force")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "keep.txt")); err != nil {
 		t.Fatal("the folder is untouched")
@@ -443,37 +386,25 @@ func TestCloseNeverForcesAndNeverDeletes(t *testing.T) {
 	_, ix = w.index()
 	p, _ = ix.one("busy")
 	if p.status() != "closed" || len(filterPlaces(ix, "", false)) != 0 {
-		t.Fatal("closed in t3p, out of the picker")
+		t.Fatal("closed, out of the picker")
 	}
 	for _, f := range ix.checks(false) {
 		if f.Name == "busy" {
-			t.Fatalf("a closed project T3 kept isn't nagged about: %+v", f)
+			t.Fatalf("a closed place isn't nagged about: %+v", f)
 		}
 	}
 }
 
-func TestLatestThreadFallback(t *testing.T) {
-	w := newWorld(t)
-	w.dir("Projects/quiet", true)
-	w.dir("Projects/told", true)
-	os.WriteFile(filepath.Join(w.home, "Projects/told/README.md"), []byte("Has a README.\n"), 0o644)
-	w.projects(`[{"id":"envA/q","title":"quiet","subtitle":"~/Projects/quiet · Mac"},
-	 {"id":"envA/t","title":"told","subtitle":"~/Projects/told · Mac"}]`)
-	// Newest first: system text, a parent project's thread, then the real one.
-	w.script("t3", `echo "$*" >> "`+w.fake+`/t3.log"
-echo '[{"projectId":"q","title":"<recommended_plugins>"},{"projectId":"parent","title":"Not this one"},{"projectId":"q","title":"Jeep Repair Planning"}]'`)
-	e, _ := w.index()
-	ix := e.index(true)
-	q, _ := ix.one("quiet")
-	if q.Thread != "Jeep Repair Planning" || whatItIs(q) != "Last thread: Jeep Repair Planning" {
-		t.Fatalf("thread %q, what %q", q.Thread, whatItIs(q))
+func TestAgentCommand(t *testing.T) {
+	got, err := agentCommand("claude", []string{"/mnt/t/it's here"})
+	if err != nil || got != `claude --add-dir '/mnt/t/it'\''s here'` {
+		t.Fatalf("%s %v", got, err)
 	}
-	told, _ := ix.one("told")
-	if told.Thread != "" || whatItIs(told) != "Has a README." {
-		t.Fatal("a README line wins, and saves the call")
+	if got, _ := agentCommand("opencode", []string{"/x"}); got != "opencode" {
+		t.Fatalf("an agent without --add-dir: %s", got)
 	}
-	if strings.Count(w.t3log(), "thread list") != 1 {
-		t.Fatalf("only places with nothing to say are asked: %s", w.t3log())
+	if _, err := agentCommand("t3", nil); err == nil {
+		t.Fatal("an unknown agent is refused")
 	}
 }
 
@@ -530,21 +461,19 @@ func (f *farbox) install(t *testing.T) {
 func farWorld(t *testing.T) (*world, *farbox) {
 	w := newWorld(t)
 	w.config("[[machine]]\nname = \"farbox\"\n")
-	// tr3x names farbox's project by its full path, the way it prints another machine's.
-	w.projects(`[{"id":"envF/c1","title":"123","subtitle":"/home/u/Cases/123 · farbox","detail":"2h ago"}]`)
 	f := &farbox{replies: map[string]string{}}
 	f.install(t)
 	return w, f
 }
 
-func TestOtherMachinesPlacesJoinTheirT3Projects(t *testing.T) {
+func TestOtherMachinesPlaces(t *testing.T) {
 	_, f := farWorld(t)
 	e, ix := (&world{}).indexWith(t)
 	p, err := ix.one("m:farbox:/home/u/Cases/123")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.T3 != "envF/c1" || p.Owner != "farbox" || p.Note != "remote note" || p.Remote || p.Last == nil {
+	if p.Owner != "farbox" || p.Machine != "farbox" || p.Note != "remote note" {
 		t.Fatalf("%+v", p)
 	}
 	if len(e.store.Places) != 0 {
@@ -582,26 +511,16 @@ func TestChangesGoToTheMachineThatOwnsThePlace(t *testing.T) {
 	if len(e.store.Places) != 0 {
 		t.Fatal("the note isn't kept here")
 	}
-	// Adding to T3 happens there; the id comes back with tr3x's environment.
-	f.replies["resolve"] = `{"key":"/home/u/Cases/456","name":"456","project":"c2","added":true,"worktrees":false}`
-	w := &world{t: t, fake: os.Getenv("T3P_TR3X")[:len(os.Getenv("T3P_TR3X"))-len("/tr3x")]}
-	_, ix := w.indexWith(t)
+	// Where a thread works is resolved there, and comes back with its key here.
+	f.replies["resolve"] = `{"key":"/home/u/Cases/456","name":"456","path":"/home/u/Cases/456"}`
+	_, ix := (&world{}).indexWith(t)
 	p, _ := ix.one("m:farbox:/home/u/Cases/456")
-	if p.T3 != "" {
-		t.Fatal("456 isn't in T3 yet")
-	}
-	// farbox adds it; then tr3x lists it.
-	w.projects(`[{"id":"envF/c1","title":"123","subtitle":"/home/u/Cases/123 · farbox"},
-	 {"id":"envF/c2","title":"456","subtitle":"/home/u/Cases/456 · farbox"}]`)
 	r, err := ix.resolve(p)
-	if err != nil || r.T3 != "envF/c2" || r.Key != "m:farbox:/home/u/Cases/456" || !r.Added {
+	if err != nil || r.Key != "m:farbox:/home/u/Cases/456" || r.Machine != "farbox" || r.Path != "/home/u/Cases/456" {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if last := f.calls[len(f.calls)-1]; strings.Join(last, " ") != "resolve --local /home/u/Cases/456" {
 		t.Fatalf("resolved there: %q", last)
-	}
-	if strings.Contains(w.t3log(), "project add") {
-		t.Fatal("this machine's t3 isn't asked to add another machine's folder")
 	}
 }
 
@@ -642,50 +561,14 @@ func TestRemoteCommandQuoting(t *testing.T) {
 	}
 }
 
-func TestScratchIsT3sNoProject(t *testing.T) {
-	w := newWorld(t)
-	w.dir(".t3/scratch", false)
-	w.dir("Projects/a", true)
-	w.projects(`[{"id":"envA/a","title":"a","subtitle":"~/Projects/a · Mac","detail":"1h ago"},
-	 {"id":"envA/s","title":"No project","subtitle":"~/.t3/scratch · Mac","detail":"300d ago"},
-	 {"id":"envB/s","title":"No project","subtitle":"/home/u/.t3/scratch · otherbox","detail":"2d ago"}]`)
-	_, ix := w.index()
-	if !ix.Places[0].Scratch || !ix.Places[1].Scratch || ix.Places[2].Name != "a" {
-		t.Fatalf("no project first, on each machine: %s", names(ix.Places))
-	}
-	r := rows(ix, ix.Places)
-	if r[0].Title != "New thread, no project" || r[1].Subtitle != "A thread that isn't in any project · otherbox" {
-		t.Fatalf("rows: %+v", r[:2])
-	}
-	for _, f := range ix.checks(false) {
-		if strings.Contains(f.Key, "scratch") {
-			t.Fatalf("scratch isn't tidied: %+v", f)
-		}
-	}
-	p := ix.Places[0]
-	if _, err := ix.close(p); err == nil {
-		t.Fatal("scratch can't be closed")
-	}
-	res, err := ix.resolve(p)
-	if err != nil || res.Worktrees || res.T3 == "" {
-		t.Fatalf("a scratch thread opens straight in the composer: %+v %v", res, err)
-	}
-	if !isScratch(`C:\Users\a\.t3\scratch`) || isScratch("/home/u/notes/scratch") {
-		t.Fatal("isScratch")
-	}
-}
-
 func TestBoard(t *testing.T) {
 	w := newWorld(t)
-	w.dir(".t3/scratch", false)
+	dirs := map[string]string{}
 	for _, n := range []string{"busy", "recent", "old", "parked"} {
-		w.dir("Projects/"+n, true)
+		dirs[n] = w.dir("Projects/"+n, true)
 	}
-	w.projects(`[{"id":"e/b","title":"busy","subtitle":"~/Projects/busy · Mac","detail":"3w ago"},
-	 {"id":"e/r","title":"recent","subtitle":"~/Projects/recent · Mac","detail":"2d ago"},
-	 {"id":"e/o","title":"old","subtitle":"~/Projects/old · Mac","detail":"3mo ago"},
-	 {"id":"e/p","title":"parked","subtitle":"~/Projects/parked · Mac","detail":"1h ago"},
-	 {"id":"e/s","title":"No project","subtitle":"~/.t3/scratch · Mac","detail":"just now"}]`)
+	w.threads(thread{dirs["busy"], "b", 21 * 24 * time.Hour}, thread{dirs["recent"], "r", 48 * time.Hour},
+		thread{dirs["old"], "o", 90 * 24 * time.Hour}, thread{dirs["parked"], "p", time.Hour})
 	e, ix := w.index()
 	p, _ := ix.one("parked")
 	e.store.meta(p.Key).Status = "parked"
@@ -695,10 +578,9 @@ func TestBoard(t *testing.T) {
 	b.Git = &GitInfo{Branch: "main", Dirty: 2}
 	r, _ := ix.one("recent")
 	r.Git = &GitInfo{Branch: "main", Dirty: 1} // recent and unfinished
-	o0, _ := ix.one("old")
-	o0.Git = &GitInfo{Branch: "main", Dirty: 9} // uncommitted for months: forgotten, not today's
-	soon := ix.now.Add(3 * time.Hour)
 	o, _ := ix.one("old")
+	o.Git = &GitInfo{Branch: "main", Dirty: 9} // uncommitted for months: forgotten, not today's
+	soon := ix.now.Add(3 * time.Hour)
 	o.Due = &soon
 	got := board(ix, ix.now)
 	var line []string
@@ -709,6 +591,6 @@ func TestBoard(t *testing.T) {
 		t.Fatalf("board: %v", line)
 	}
 	if !strings.HasPrefix(got[2].Detail, "Unfinished · main ±2") {
-		t.Fatalf("detail: %q", got[1].Detail)
+		t.Fatalf("detail: %q", got[2].Detail)
 	}
 }
