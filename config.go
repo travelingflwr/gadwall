@@ -62,6 +62,8 @@ type Config struct {
 	// Rex hosts (labels from `rex hosts`) whose tabs `gad threads` looks at,
 	// besides this machine's server. Unset: every host Rex lists.
 	RexHosts []string `toml:"rex_hosts"`
+	// The Surface: places for weather, airports, and Rex picked by Claude.
+	Surface SurfaceConfig `toml:"surface"`
 
 	stale time.Duration
 	quiet time.Duration

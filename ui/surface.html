@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surface</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE a window that's always a little different: what's changing in the things you care about
+   IDEA a pinboard that keeps itself current; each card says why it's here and how fresh it is
+   PICTURE cards in a grid by topic, picked ones first; a pulse in the bar while it's live
+   COLOUR Gadwall's ink and mint, a sky bar for this surface; amber for notice, red for alert; flight categories in their usual colours
+   TYPE Space Grotesk for titles + Inter for text + JetBrains Mono for raw reports
+   LAYOUT bar; banner if something's wrong; Picked for you, then each topic's sources and cards */
+:root{--bg:#fff;--ink:#0b0b10;--mute:#5b5d63;--line:#e2e4e2;--zone:#f4f5f4;--sky:#cfe6ff;--mint:#b8f5d0;--acc:#00a862;--notice:#b86e00;--alert:#b3261e;--card:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0a0a0b;--ink:#eef2ef;--mute:#9ea7a1;--line:#262a28;--zone:#141716;--sky:#10263d;--mint:#123323;--acc:#b8f5d0;--notice:#ffb74d;--alert:#ff8a80;--card:#111313}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--zone);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,sans-serif}
+h1,h2,.title{font-family:"Space Grotesk",Inter,system-ui,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.bar{position:sticky;top:0;z-index:5;background:var(--sky);display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px}
+.bar h1{font-size:20px;margin:0;letter-spacing:-.02em}
+.live{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--acc)}
+.dot.on{animation:pulse 2s ease-in-out infinite}
+.dot.bad{background:var(--alert);animation:none}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.dot.on{animation:none}}
+.right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.btn{border:1.5px solid var(--ink);background:var(--bg);border-radius:999px;padding:5px 13px;min-height:34px;font-weight:600;font-size:14px;white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center}
+.btn.quiet{border-color:var(--line)}
+.btn:disabled{opacity:.45;cursor:default}
+main{max-width:1200px;margin:0 auto;padding:16px}
+.banner{border-left:4px solid var(--alert);background:var(--card);padding:10px 14px;margin:0 0 14px;border-radius:0 8px 8px 0}
+.banner.notice{border-color:var(--notice)}
+section{margin:6px 0 26px}
+h2{font-size:22px;letter-spacing:-.02em;margin:10px 0 4px;display:flex;align-items:baseline;gap:10px}
+.srcs{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute);margin:0 0 10px;align-items:center}
+.src{display:inline-flex;gap:6px;align-items:center}
+.src .late,.late{color:var(--alert);font-weight:600}
+.src button{border:0;background:transparent;text-decoration:underline;font-size:13px;color:var(--mute);padding:2px}
+.note{font-size:14px;color:var(--mute);margin:0 0 10px;font-style:italic}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:10px;padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px}
+.card.notice{border-left-color:var(--notice)}
+.card.alert{border-left-color:var(--alert)}
+.card.stale{opacity:.55}
+.card.fresh{animation:fresh 2.5s ease-out}
+@keyframes fresh{from{box-shadow:0 0 0 3px var(--acc)}to{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.card.fresh{animation:none}}
+.title{font-weight:700;font-size:17px;line-height:1.3}
+.tag{display:inline-block;font:600 12px Inter,sans-serif;padding:1px 8px;border-radius:999px;background:var(--zone);color:var(--mute);margin-right:6px;vertical-align:2px}
+.tag.notice{background:transparent;border:1px solid var(--notice);color:var(--notice)}
+.tag.alert{background:var(--alert);color:#fff}
+.tag.VFR{background:#1b8a3a;color:#fff}.tag.MVFR{background:#1f5fd1;color:#fff}.tag.IFR{background:#c62828;color:#fff}.tag.LIFR{background:#b0249e;color:#fff}
+.body{white-space:pre-line;font-size:14px}
+.raw{font:12.5px/1.45 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;background:var(--zone);border-radius:6px;padding:8px 10px;margin:0}
+.why{font-size:13px;color:var(--mute)}
+.why b{color:var(--ink);font-weight:600}
+.foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--mute);margin-top:auto;border-top:1px solid var(--line);padding-top:8px}
+.foot .sp{flex:1}
+.react{border:1px solid var(--line);background:transparent;border-radius:999px;padding:2px 10px;font-size:12.5px;min-height:28px}
+.react[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.empty{color:var(--mute);font-size:14px;padding:8px 0}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}#toast.err{background:var(--alert);color:#fff}
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Surface</h1>
+  <div class="live" role="status"><span class="dot" id="dot"></span><span id="liveText">Connecting…</span></div>
+  <div class="right">
+    <button class="btn quiet" id="checkAll" type="button">Check all now</button>
+    <a class="btn" href="/">Manager</a>
+  </div>
+</div>
+<main>
+  <div id="banners"></div>
+  <div id="sections"></div>
+</main>
+<div id="toast" role="status"></div>
+<script>
+{
+let TOKEN = "__GAD_TOKEN__";
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+let V = null, lastOK = null, seen = new Set(), first = true;
+
+async function freshToken() {
+  const html = await (await fetch("/surface", {cache: "no-store"})).text();
+  const m = html.match(/let TOKEN = "([0-9a-f]+)"/);
+  if (!m) return false;
+  TOKEN = m[1];
+  return true;
+}
+async function api(path, body, retried) {
+  const r = await fetch("/api/" + path, body === undefined ? {headers: {"X-Gad-Token": TOKEN}}
+    : {method: "POST", headers: {"X-Gad-Token": TOKEN, "Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const text = await r.text();
+  if (r.status === 403 && text.trim() === "no token" && !retried && await freshToken().catch(() => false))
+    return api(path, body, true);
+  let j;
+  try { j = JSON.parse(text); } catch { j = {error: text.trim() || r.statusText}; }
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+let toastT;
+function toast(msg, err) {
+  const t = $("#toast"); t.textContent = msg; t.className = "on" + (err ? " err" : "");
+  clearTimeout(toastT); toastT = setTimeout(() => t.className = "", err ? 7000 : 3000);
+}
+const now = () => Date.now();
+function rel(iso, future) {
+  if (!iso || iso.startsWith("0001")) return "never";
+  let d = (new Date(iso).getTime() - now()) / 1000;
+  const fut = d > 0; d = Math.abs(d);
+  const s = d < 60 ? "under a minute" : d < 3600 ? Math.round(d / 60) + "m" : d < 172800 ? Math.round(d / 3600) + "h" : Math.round(d / 86400) + "d";
+  if (d < 60) return fut ? "in under a minute" : "just now";
+  return fut ? "in " + s : s + " ago";
+}
+const clock = iso => { if (!iso || iso.startsWith("0001")) return ""; const d = new Date(iso);
+  const same = d.toDateString() === new Date().toDateString();
+  return d.toLocaleString([], same ? {hour: "numeric", minute: "2-digit"} : {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); };
+function dur(s) { // Go duration text, e.g. "30m0s", "1h0m0s"
+  let t = 0; for (const [, n, u] of String(s).matchAll(/([\d.]+)(h|m|s)/g)) t += n * {h: 3600, m: 60, s: 1}[u]; return t * 1000; }
+function late(src) {
+  if (src.running || !src.next || src.next.startsWith("0001")) return false;
+  const grace = Math.max(120000, dur(src.every) * 0.25);
+  return now() > new Date(src.next).getTime() + grace;
+}
+
+function cardHTML(c, src) {
+  const reacted = V.reacted[c.id] || "";
+  const lvl = c.level !== "info" ? `<span class="tag ${esc(c.level)}">${c.level === "alert" ? "Alert" : "Notice"}</span>` : "";
+  const tag = c.tag ? `<span class="tag ${/^(VFR|MVFR|IFR|LIFR)$/.test(c.tag) ? esc(c.tag) : ""}">${esc(c.tag)}</span>` : "";
+  const isNew = !first && !seen.has(c.id + c.title);
+  const btn = (v, label) => `<button class="react" type="button" data-id="${esc(c.id)}" data-v="${v}" aria-pressed="${reacted === v}">${label}</button>`;
+  return `<article class="card ${esc(c.level)}${late(src) ? " stale" : ""}${isNew ? " fresh" : ""}">
+    <div class="title">${lvl}${tag}${esc(c.title)}</div>
+    ${c.body ? `<div class="body">${esc(c.body)}</div>` : ""}
+    ${c.raw ? `<pre class="raw">${esc(c.raw)}</pre>` : ""}
+    ${c.why ? `<div class="why"><b>Why:</b> ${esc(c.why)}</div>` : ""}
+    <div class="foot"><span>${c.at && !c.at.startsWith("0001") ? "from " + esc(clock(c.at)) : ""}</span>
+      ${c.link ? `<a href="${esc(c.link)}" target="_blank" rel="noopener">Open ↗</a>` : ""}<span class="sp"></span>
+      ${btn("useful", "Useful")}${btn("less", "Less of this")}${btn("not", "Not this")}</div>
+  </article>`;
+}
+function srcHTML(src) {
+  let state = src.running ? "checking now…" : "checked " + rel(src.checked) + (src.next && !src.next.startsWith("0001") ? ", next " + rel(src.next) : "");
+  if (late(src)) state = `<span class="late">late: due ${rel(src.next)}</span>`;
+  return `<span class="src">${esc(src.label)} · ${state}${src.error ? ` · <span class="late">${esc(src.error)}</span>` : ""}
+    <button type="button" data-check="${esc(src.name)}" ${src.running ? "disabled" : ""}>Check now</button></span>`;
+}
+
+function render() {
+  if (!V) return;
+  const topics = [["Picked for you", s => s.topic === "Rex"], ["Weather", s => s.topic === "Weather"], ["Aviation", s => s.topic === "Aviation"]];
+  const order = {alert: 0, notice: 1, info: 2};
+  let html = "";
+  for (const [name, pick] of topics) {
+    const srcs = V.sources.filter(pick);
+    if (!srcs.length) continue;
+    const cards = srcs.flatMap(s => (s.cards || []).map(c => [c, s]));
+    if (name !== "Weather" && name !== "Aviation") cards.sort((a, b) => order[a[0].level] - order[b[0].level]);
+    else cards.sort((a, b) => order[a[0].level] - order[b[0].level]);
+    const notes = srcs.filter(s => s.note).map(s => `<p class="note">Claude: ${esc(s.note)}</p>`).join("");
+    html += `<section><h2>${esc(name)}</h2><div class="srcs">${srcs.map(srcHTML).join("")}</div>${notes}
+      ${cards.length ? `<div class="grid">${cards.map(([c, s]) => cardHTML(c, s)).join("")}</div>`
+        : `<div class="empty">${srcs.some(s => s.running) ? "Looking…" : srcs.every(s => !s.checked || s.checked.startsWith("0001")) ? "Not checked yet." : "Nothing to bring up right now."}</div>`}</section>`;
+  }
+  if (!html) html = `<div class="empty">Nothing is set up yet: add a [surface] section to the config (see the README).</div>`;
+  $("#sections").innerHTML = html;
+  for (const s of V.sources) for (const c of s.cards || []) seen.add(c.id + c.title);
+  first = false;
+  live();
+}
+function live() {
+  const ok = lastOK && now() - lastOK < 90000;
+  const lateN = V ? V.sources.filter(late).length : 0;
+  const checked = V ? V.sources.map(s => s.checked).filter(c => c && !c.startsWith("0001")).sort().pop() : null;
+  $("#dot").className = "dot " + (ok && !lateN ? "on" : "bad");
+  $("#liveText").textContent = !ok ? "Not answering" : lateN ? lateN + " late" : "Live · last check " + rel(checked);
+  let b = "";
+  if (!ok && lastOK) b += `<div class="banner">The manager isn't answering, so nothing here is changing. These cards are from ${esc(clock(new Date(lastOK).toISOString()))}.</div>`;
+  if (ok && lateN) b += `<div class="banner notice">${lateN === 1 ? "A source is" : lateN + " sources are"} late, so some cards are older than they should be. Late ones are faded.</div>`;
+  if (V && V.hidden) b += "";
+  $("#banners").innerHTML = b;
+}
+async function load() {
+  try { V = await api("surface"); lastOK = now(); render(); }
+  catch (e) { live(); if (!lastOK) $("#sections").innerHTML = `<div class="banner">${esc(e.message)}</div>`; }
+}
+document.addEventListener("click", async e => {
+  const r = e.target.closest(".react");
+  if (r) {
+    const v = r.getAttribute("aria-pressed") === "true" ? "clear" : r.dataset.v;
+    try { await api("react", {id: r.dataset.id, verdict: v});
+      toast(v === "not" ? "Hidden. It'll stay away until it changes." : v === "clear" ? "Cleared" : "Noted, for tuning"); load(); }
+    catch (err) { toast(err.message, true); }
+    return;
+  }
+  const c = e.target.closest("[data-check]");
+  if (c) { c.disabled = true; try { await api("surfacecheck", {source: c.dataset.check}); setTimeout(load, 800); } catch (err) { toast(err.message, true); } return; }
+  if (e.target.id === "checkAll") { try { await api("surfacecheck", {source: ""}); toast("Checking everything"); setTimeout(load, 800); } catch (err) { toast(err.message, true); } }
+});
+load();
+setInterval(load, 20000);
+setInterval(() => { if (V) render(); }, 15000);
+}
+</script>
+</body>
+</html>

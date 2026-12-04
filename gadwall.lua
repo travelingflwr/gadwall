@@ -17,6 +17,7 @@
 --     Tidy Up…              what's stale, unreachable, overdue
 --     Manage Places…        describe, tag, park, close, reopen, severity
 --     Open Manager…         all of the above in a page beside this pane (gad ui)
+--     Open Surface…         weather, airports and Rex, kept current (gad surface open)
 --     Open Shell in…        a plain shell session in a place's folder
 --
 -- Picking a place on the board, or making a new one, starts a thread in it
@@ -538,11 +539,12 @@ end
 -- manager opens the manager page (gad ui: places, threads, today, Tidy Up
 -- and the config) in a pane beside the one you're in, starting its server
 -- if it isn't running. Threads it starts are shown in the app that asked.
-local function manager(ctx)
+local function open_page(ctx, page)
   if ctx ~= nil and ctx.server ~= nil then
     fail("the session is on " .. ctx.server .. "; the manager runs on this machine")
   end
   local args = { "ui" }
+  if page then args[#args + 1] = "--page"; args[#args + 1] = page end
   local label = caller_label(ctx)
   if label then args[#args + 1] = "--app"; args[#args + 1] = label end
   if not (ctx and ctx.block_id) then
@@ -555,6 +557,11 @@ local function manager(ctx)
   if r == nil then fail(err) end
   if not r.ok then fail(trim(r.stderr ~= "" and r.stderr or r.stdout):gsub("^gad:%s*", "")) end
 end
+
+local function manager(ctx) open_page(ctx, nil) end
+
+-- surface opens the Surface: weather, airports and Rex, kept current.
+local function surface(ctx) open_page(ctx, "surface") end
 
 ---------------------------------------------------------------------------
 -- Registering
@@ -583,6 +590,8 @@ action("gad_manage", "Manage Places…", "Describe, tag, park, close or reopen a
   "gad project case note describe tag park close reopen severity", manage, "Gadwall")
 action("gad_manager", "Open Manager…", "Places, threads, today, Tidy Up and the config, in a page beside this pane",
   "gad manager gui page dashboard places threads manage edit config kinds", manager, "Gadwall")
+action("gad_surface", "Open Surface…", "Weather for your places, your airports, and Rex news Claude picked, kept current",
+  "gad surface weather aviation metar taf airport rex news proactive cards", surface, "Gadwall")
 action("gad_shell", "Open Shell in…", "A shell session in a project's or case's folder",
   "gad shell terminal session project case folder", shell, "Gadwall")
 

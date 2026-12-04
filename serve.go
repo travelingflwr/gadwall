@@ -35,12 +35,16 @@ import (
 //go:embed ui/index.html
 var managerPage string
 
+//go:embed ui/surface.html
+var surfacePage string
+
 const defaultAddr = "127.0.0.1:7357"
 
 type server struct {
 	token string
 	self  string // this gad binary, which every change runs
 	addr  string
+	sf    *surfacer
 }
 
 // changes are the gad commands the page may run, and how many positional
@@ -65,6 +69,12 @@ func serveCmd(rest []string) error {
 		return err
 	}
 	s := &server{token: hex.EncodeToString(b), self: self, addr: addr}
+	if cfg, err := loadConfig(); err == nil {
+		s.sf = newSurfacer(cfg)
+		go s.sf.loop()
+	} else {
+		fmt.Println("the Surface is off:", err)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.page)
 	mux.HandleFunc("/api/", s.api)
@@ -99,13 +109,18 @@ func (s *server) guard(next http.Handler) http.Handler {
 }
 
 func (s *server) page(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
+	page := managerPage
+	switch r.URL.Path {
+	case "/":
+	case "/surface":
+		page = surfacePage
+	default:
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'")
-	fmt.Fprint(w, strings.Replace(managerPage, "__GAD_TOKEN__", s.token, 1))
+	fmt.Fprint(w, strings.Replace(page, "__GAD_TOKEN__", s.token, 1))
 }
 
 func reply(w http.ResponseWriter, v any, err error) {
@@ -137,6 +152,13 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch path {
+	case "surface":
+		if s.sf == nil {
+			reply(w, nil, fmt.Errorf("the Surface is off: the config didn't load"))
+			return
+		}
+		reply(w, s.sf.view(), nil)
+		return
 	case "places":
 		e, err := setup()
 		if err != nil {
@@ -258,12 +280,25 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 		To      string   `json:"to"`
 		Conv    string   `json:"conv"`
 		Close   bool     `json:"close"`
+		Source  string   `json:"source"`
+		ID      string   `json:"id"`
+		Verdict string   `json:"verdict"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		reply(w, nil, err)
 		return
 	}
+	if (path == "surfacecheck" || path == "react") && s.sf == nil {
+		reply(w, nil, fmt.Errorf("the Surface is off: the config didn't load"))
+		return
+	}
 	switch path {
+	case "surfacecheck":
+		reply(w, map[string]bool{"ok": true}, s.sf.checkNow(body.Source))
+		return
+	case "react":
+		reply(w, map[string]bool{"ok": true}, s.sf.react(body.ID, body.Verdict))
+		return
 	case "do":
 		// A change, as `gad <command> <args>…`. Its output is JSON for
 		// resolve, new and mkdir, a line of text for the rest.
@@ -456,6 +491,9 @@ func uiCmd(rest []string) error {
 	a := parseArgs(rest, "below", "print")
 	addr := orDefault(a.flags["addr"], defaultAddr)
 	url := "http://" + addr + "/"
+	if a.flags["page"] == "surface" {
+		url += "surface"
+	}
 	if app := a.flags["app"]; app != "" {
 		url += "#app=" + app
 		// Opened from an app: that's where to show things from now on too.

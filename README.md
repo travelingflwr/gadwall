@@ -31,6 +31,28 @@ You decide what your work is called. One machine might have **projects** (reposi
 
 A kind's tracked folders (`track` below) are given to the agent with `--add-dir`, so a case's thread can read its share too. Claude Code and Codex take that flag; OpenCode doesn't, so it starts in the folder only.
 
+## The Surface
+
+`gad surface open` (or **Open Surface…** in the palette, or **Surface** in the manager's bar) shows a page of cards that keeps itself current while the manager runs:
+
+- **Weather** for each `[[surface.place]]`, from the National Weather Service, every 30 minutes: the next few periods, with freezing, very hot, wet and windy periods flagged, and any active alerts.
+- **Aviation** for each of `airports`, from aviationweather.gov: the current report (METAR) with its flight category every 15 minutes, and the forecast (TAF) every hour.
+- **Rex**, with `rex = true`: Claude (the `model`, default sonnet) reads the Rex changelog and community through the superlogical server every `rex_every` (default 3h) and picks at most five things worth your attention, each with why. What it knows and how it judges is in a knowledge folder of Markdown files, written like a skill (`gad surface kb` prints where): `SKILL.md` (the job), `about.md` (you), `lessons.md` (what your reactions taught). Tuning is editing those, so a smaller model can take over by changing `model` once its picks match. Each run's model, cost and note go to `runs.jsonl` in the state folder.
+
+Every card says why it's there, when its information is from, and when its source was checked and will be next. A source that misses its check is marked late and its cards fade: a page that stops changing is broken, and says so. **Useful**, **Less of this** and **Not this** on each card are kept in `reactions.jsonl` for tuning; Not this hides a card until it changes. `gad surface` prints the cards.
+
+```toml
+[surface]
+airports = ["PHX", "SEA"]
+rex      = true
+
+[[surface.place]]
+name = "Vernon"
+why  = "the cabin"
+lat  = 34.2648
+lon  = -109.6965
+```
+
 ## Life areas
 
 `gad life` sets up six areas besides code, each a kind with its folder under `~/Life` and a template whose `AGENTS.md` gives the agent its job there. It leaves alone any file or kind you already have, keeps the old config as `config.toml.bak`, and can run again safely.

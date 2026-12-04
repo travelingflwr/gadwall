@@ -744,3 +744,44 @@ func TestPlistEscapesAndKeepsPath(t *testing.T) {
 		}
 	}
 }
+
+func TestSurfaceBits(t *testing.T) {
+	if icao("phx") != "KPHX" || icao("EGLL") != "EGLL" {
+		t.Error("icao")
+	}
+	sixty := 60
+	f := weatherFlags(nwsPeriod{Name: "Tonight", Temperature: 22, Unit: "F", WindSpeed: "15 to 30 mph", Precip: struct {
+		Value *int `json:"value"`
+	}{&sixty}})
+	if len(f) != 3 || !strings.HasPrefix(f[0], "Freezing tonight: 22") || !strings.Contains(f[2], "30 mph") {
+		t.Errorf("flags %q", f)
+	}
+	raw := tafBreak.ReplaceAllString("TAF KPHX 041742Z 0418/0524 16005KT P6SM FM042000 19007KT TEMPO 0420/0424 VCSH", "\n  $1")
+	if strings.Count(raw, "\n") != 2 {
+		t.Errorf("taf %q", raw)
+	}
+}
+
+func TestSurfaceHidesAndReacts(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GAD_STATE_DIR", dir)
+	t.Setenv("GAD_CONFIG_DIR", dir)
+	cfg := &Config{Surface: SurfaceConfig{Airports: []string{"PHX"}}}
+	sf := newSurfacer(cfg)
+	sf.f.Sources["metar"].Cards = []Card{{ID: "metar:KPHX", Title: "KPHX now", Topic: "Aviation"}}
+	if err := sf.react("metar:KPHX", "not"); err != nil {
+		t.Fatal(err)
+	}
+	v := sf.view()
+	if v.Hidden != 1 || len(v.Sources[0].Cards) != 0 || v.Reacted["metar:KPHX"] != "not" {
+		t.Errorf("view %+v", v)
+	}
+	// A changed card comes back.
+	sf.f.Sources["metar"].Cards[0].Title = "KPHX now · IFR"
+	if v := sf.view(); v.Hidden != 0 {
+		t.Error("a changed card should show again")
+	}
+	if kb, err := readKB(); err != nil || !strings.Contains(kb, `name="SKILL.md"`) || strings.Index(kb, "SKILL.md") > strings.Index(kb, "about.md") {
+		t.Errorf("kb %v", err)
+	}
+}
