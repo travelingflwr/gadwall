@@ -20,7 +20,7 @@ You decide what your work is called. One machine might have **projects** (reposi
 | | **Move Thread…** | Carry a thread to another machine. A tab in the same topic there runs `atuin resume` in the same folder (cloning the repository or making the folder if it's missing), and the tab here closes if you say so. Work that isn't pushed is warned about, since the copy there won't have it. Claude Code and Codex. |
 | | **Tidy Up Threads…** | Tabs worth archiving: a conversation open in two tabs, a thread whose place is closed or parked, and threads quiet for `thread_quiet`. Archiving closes the tab; the conversation stays, and `atuin resume` brings it back. |
 | | **Think…** | Dreaming: pick a subject (or a new one), then continue one of its conversations or start a new one, in the Dreaming topic. See below. |
-| Work | **Today's Board…** `⌃⌘B` | What to look at today: updates overdue and due soon, unfinished work (uncommitted or unpushed, touched in the last 30 days), then this week's. Pick one to start a thread in it. |
+| Gadwall | **Today's Board…** `⌃⌘B` | What to look at today: updates overdue and due soon, unfinished work (uncommitted or unpushed, touched in the last 30 days), then this week's. Pick one to start a thread in it. |
 | | **New *Kind*…** | For each kind with `create = true`: name it, pick a severity, and it's made from the template, then a thread starts in it. |
 | | **Tidy Up Work…** | What's stale, overdue, or tracks a share that can't be reached, each with its fixes: park, close, mark an update as sent, or don't ask again. |
 | | **Manage Work…** | Describe, tag, park, close, reopen, or set the severity. |

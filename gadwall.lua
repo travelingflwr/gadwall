@@ -11,7 +11,7 @@
 --     Move Thread…          carry one to another machine, where it resumes from Atuin
 --     Tidy Up Threads…      archive (close) tabs that are doubled, quiet, or in a closed place
 --     Think…                Dreaming: pick a subject, then continue a conversation or start one
---   Work
+--   Gadwall
 --     Today's Board…        (⌃⌘B) overdue, due soon, unfinished, this week
 --     New <Kind>…           for each kind with create = true (a case, say)
 --     Tidy Up Work…         what's stale, unreachable, overdue
@@ -554,15 +554,15 @@ action("gad_tidy_threads", "Tidy Up Threads…", "Archive tabs: a conversation o
 action("gad_think", "Think…", "Dreaming: continue a conversation about big things, or start one",
   "gad think dream dreaming conversation deep talk ai society aspiration", think, "Threads")
 action("gad_today", "Today's Board…", "What's overdue, due soon, unfinished and active this week; pick one to start a thread",
-  "gad today board due overdue unfinished week dashboard agenda", today, "Work")
+  "gad today board due overdue unfinished week dashboard agenda", today, "Gadwall")
 action("gad_tidy", "Tidy Up Work…", "What's stale, unreachable or overdue, with a fix for each",
-  "gad project case clean stale overdue unreachable", tidy, "Work")
+  "gad project case clean stale overdue unreachable", tidy, "Gadwall")
 action("gad_manage", "Manage Work…", "Describe, tag, park, close or reopen a project or case",
-  "gad project case note describe tag park close reopen severity", manage, "Work")
+  "gad project case note describe tag park close reopen severity", manage, "Gadwall")
 action("gad_manager", "Open Manager…", "Places, threads, today, Tidy Up and the config, in a page beside this pane",
-  "gad manager gui page dashboard places threads manage edit config kinds", manager, "Work")
+  "gad manager gui page dashboard places threads manage edit config kinds", manager, "Gadwall")
 action("gad_shell", "Open Shell in…", "A shell session in a project's or case's folder",
-  "gad shell terminal session project case folder", shell, "Work")
+  "gad shell terminal session project case folder", shell, "Gadwall")
 
 -- A New <Kind>… action for each kind that's created from a template.
 local ok, kinds = pcall(gad_json, { "kinds", "--json" }, 20)
@@ -581,7 +581,7 @@ if ok and type(kinds) == "table" then
       end
       action("gad_new_" .. id, "New " .. title .. on .. "…",
         "Create a " .. k.name .. on .. " from its template and start a thread in it",
-        "gad new create " .. k.name .. " " .. k.plural, new_of_kind(k), "Work")
+        "gad new create " .. k.name .. " " .. k.plural, new_of_kind(k), "Gadwall")
     end
   end
 else
