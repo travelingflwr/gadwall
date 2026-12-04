@@ -38,6 +38,8 @@ type Place struct {
 	Last    *time.Time `json:"last,omitempty"`   // the latest of an agent thread and the last commit
 	Due     *time.Time `json:"due,omitempty"`
 	Overdue bool       `json:"overdue,omitempty"`
+	Date    bool       `json:"date,omitempty"`    // Due is the day it's named for (a dated kind)
+	Past    bool       `json:"past,omitempty"`    // that day has gone
 	Owner   string     `json:"owner,omitempty"`   // the machine whose gad owns it, when not this one
 	Offline bool       `json:"offline,omitempty"` // that machine couldn't be reached: its last list
 	Meta
@@ -244,7 +246,40 @@ func dirName(p string) string {
 
 // due works out when a place's next update is due: its kind has a cadence,
 // it is open, and it has a severity.
+// datePrefix is a dated place's date, at the start of its name.
+var datePrefix = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})`)
+
+// dateOf reads the date a dated place is named for.
+func dateOf(name string) (time.Time, bool) {
+	m := datePrefix.FindString(name)
+	if m == "" {
+		return time.Time{}, false
+	}
+	t, err := time.ParseInLocation("2006-01-02", m, time.Local)
+	return t, err == nil
+}
+
 func (ix *Index) due(p *Place) {
+	if p.kind != nil && p.status() == "open" {
+		switch {
+		case p.kind.Dated:
+			if d, ok := dateOf(p.Name); ok {
+				p.Due, p.Date = &d, true
+				// Past: the day after the date. Tidy Up asks to close it.
+				p.Past = ix.now.After(d.Add(24 * time.Hour))
+			}
+			return
+		case p.kind.every > 0:
+			// Due again every so often after it was last done; a chore
+			// never done is due now.
+			d := ix.now
+			if p.LastUpdate != nil {
+				d = p.LastUpdate.Add(p.kind.every)
+			}
+			p.Due, p.Overdue = &d, p.LastUpdate != nil && ix.now.After(d)
+			return
+		}
+	}
 	if p.kind == nil || len(p.kind.cadence) == 0 || p.Sev == 0 || p.status() != "open" {
 		return
 	}

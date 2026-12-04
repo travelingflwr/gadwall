@@ -217,7 +217,7 @@ end
 local function apply_fix(fix, key, check)
   if fix == "ignore" then return gad({ "ignore", key, check }) end
   if fix == "close" then return tell(trim(gad({ "close", key }))) end
-  if fix == "updated" or fix == "park" or fix == "open" then return gad({ fix, key }) end
+  if fix == "updated" or fix == "done" or fix == "park" or fix == "open" then return gad({ fix, key }) end
 end
 
 local function tidy()

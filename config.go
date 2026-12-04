@@ -40,9 +40,17 @@ type Kind struct {
 	// Quiet places never nag: never stale, never in Tidy Up. Today brings
 	// one back now and then instead ("On your mind"). For Dreaming.
 	Quiet bool `toml:"quiet"`
+	// Dated places are named for their date ("2027-06-14 Anniversary") and
+	// come up on Today at each lead time before it. Default lead: 30d, 7d, 1d.
+	Dated bool     `toml:"dated"`
+	Lead  []string `toml:"lead"`
+	// Places that come back: due again Every after they're marked done.
+	Every string `toml:"every"`
 
 	re      *regexp.Regexp
 	cadence map[int]time.Duration
+	lead    []time.Duration // longest first
+	every   time.Duration
 	host    Host
 }
 
@@ -174,6 +182,26 @@ func (cfg *Config) prepare() error {
 			}
 			if k.cadence[n], err = parseDuration(d); err != nil {
 				return fmt.Errorf("kind %s: cadence %s: %w", k.Name, sev, err)
+			}
+		}
+		if k.Dated {
+			leads := k.Lead
+			if leads == nil {
+				leads = []string{"30d", "7d", "1d"}
+			}
+			k.lead = nil
+			for _, l := range leads {
+				d, err := parseDuration(l)
+				if err != nil {
+					return fmt.Errorf("kind %s: lead %s: %w", k.Name, l, err)
+				}
+				k.lead = append(k.lead, d)
+			}
+			sort.Slice(k.lead, func(i, j int) bool { return k.lead[i] > k.lead[j] })
+		}
+		if k.Every != "" {
+			if k.every, err = parseDuration(k.Every); err != nil {
+				return fmt.Errorf("kind %s: every: %w", k.Name, err)
 			}
 		}
 		if k.host, err = newHost(k.Host); err != nil {

@@ -29,6 +29,7 @@ const usage = `gad (Gadwall): your work, by kind, and the agent threads on it.
   gad note <place> [text…] [--clear]     a one-line note: what is this?
   gad tag <place> +tag -tag …
   gad park | open | close <place>        close: out of the picker. Nothing is ever deleted
+  gad done <place>                       a chore is done; it comes back when it is due again
   gad sev <place> <N>                    a severity, for kinds with a cadence
   gad updated <place>                    you just sent an update: the next one is due from now
   gad check [--json] [--reach]           what needs tidying up (--reach also checks shares)
@@ -408,7 +409,7 @@ func run(argv []string) error {
 			return nil
 		})
 
-	case "updated":
+	case "updated", "done":
 		return mutate(func(ix *Index, p *Place) error {
 			now := time.Now()
 			e.store.meta(p.Key).LastUpdate = &now
@@ -514,6 +515,25 @@ type Row struct {
 }
 
 // facts are the short things the palette shows beside a place's name.
+// inDays says when a dated place's day is, in days: "today", "tomorrow",
+// "in 12 days", "3 days ago".
+func inDays(now, day time.Time) string {
+	y, m, d := now.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	n := int(day.Sub(today).Hours() / 24)
+	switch {
+	case n == 0:
+		return "today"
+	case n == 1:
+		return "tomorrow"
+	case n == -1:
+		return "yesterday"
+	case n < 0:
+		return fmt.Sprintf("%d days ago", -n)
+	}
+	return fmt.Sprintf("in %d days", n)
+}
+
 func facts(ix *Index, p *Place) []string {
 	var f []string
 	if len(ix.cfg.Kinds) > 1 && p.Kind != "" {
@@ -528,7 +548,9 @@ func facts(ix *Index, p *Place) []string {
 	if p.Sev > 0 {
 		f = append(f, fmt.Sprintf("Sev %d", p.Sev))
 	}
-	if p.Due != nil {
+	if p.Due != nil && p.Date {
+		f = append(f, inDays(ix.now, *p.Due))
+	} else if p.Due != nil {
 		if p.Overdue {
 			f = append(f, "overdue "+span(ix.now.Sub(*p.Due)))
 		} else {

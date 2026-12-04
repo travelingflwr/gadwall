@@ -173,7 +173,11 @@ func board(ix *Index, now time.Time) []BoardRow {
 		in   func(p *Place) bool
 	}{
 		{"Overdue", func(p *Place) bool { return p.Overdue }},
-		{"Due soon", func(p *Place) bool { return p.Due != nil && p.Due.Sub(now) < 24*time.Hour }},
+		{"Due soon", func(p *Place) bool { return p.Due != nil && !p.Date && p.Due.Sub(now) < 24*time.Hour }},
+		// A dated place within its longest lead time, up to its day.
+		{"Coming up", func(p *Place) bool {
+			return p.Date && !p.Past && len(p.kind.lead) > 0 && p.Due.Sub(now) < p.kind.lead[0]
+		}},
 		// Unfinished and recent: older uncommitted work is forgotten, not today's.
 		{"Unfinished", func(p *Place) bool {
 			return p.Git != nil && (p.Git.Dirty > 0 || p.Git.Ahead > 0) && p.Last != nil && now.Sub(*p.Last) < 30*24*time.Hour
@@ -232,6 +236,7 @@ var fixTitles = map[string]string{
 	"close":   "Close it (out of the picker; nothing is deleted)",
 	"open":    "Reopen it",
 	"updated": "I've just sent an update",
+	"done":    "Done (it comes back when it's due again)",
 	"ignore":  "Leave it, and don't ask again",
 }
 
@@ -256,11 +261,17 @@ func (ix *Index) checks(reach bool) []Finding {
 			continue // an old list: nothing to tidy
 		}
 		open := p.status() == "open"
-		if p.Overdue {
+		if p.Overdue && p.kind != nil && p.kind.every > 0 {
+			raise(p, "overdue", "due "+span(ix.now.Sub(*p.Due))+" ago", fixes("done", "park"))
+		} else if p.Overdue {
 			raise(p, "overdue", fmt.Sprintf("update overdue by %s (Sev %d)", span(ix.now.Sub(*p.Due)), p.Sev),
 				fixes("updated", "park"))
 		}
-		if open && p.Last != nil && ix.now.Sub(*p.Last) > ix.cfg.stale && (p.kind == nil || !p.kind.Quiet) {
+		if p.Past {
+			raise(p, "past", "that was "+inDays(ix.now, *p.Due), fixes("close", "park", "ignore"))
+		}
+		if open && p.Last != nil && ix.now.Sub(*p.Last) > ix.cfg.stale && (p.kind == nil || !p.kind.Quiet) &&
+			!p.Date && (p.kind == nil || p.kind.every == 0) {
 			raise(p, "stale", "nothing for "+span(ix.now.Sub(*p.Last)), fixes("park", "close", "ignore"))
 		}
 		if reach && open && p.kind != nil && p.owner == nil && len(p.kind.Track) > 0 {
@@ -269,7 +280,7 @@ func (ix *Index) checks(reach bool) []Finding {
 			}
 		}
 	}
-	order := map[string]int{"overdue": 0, "unreachable": 1, "stale": 2}
+	order := map[string]int{"overdue": 0, "past": 1, "unreachable": 2, "stale": 3}
 	sort.SliceStable(out, func(i, j int) bool { return order[out[i].Check] < order[out[j].Check] })
 	return out
 }

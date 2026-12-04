@@ -46,7 +46,7 @@ type server struct {
 // changes are the gad commands the page may run, and how many positional
 // arguments each needs at least.
 var changes = map[string]int{
-	"note": 1, "tag": 1, "park": 1, "open": 1, "close": 1, "sev": 2, "updated": 1,
+	"note": 1, "tag": 1, "park": 1, "open": 1, "close": 1, "sev": 2, "updated": 1, "done": 1,
 	"ignore": 2, "resolve": 1, "new": 2, "mkdir": 2,
 }
 

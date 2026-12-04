@@ -669,3 +669,41 @@ func TestConversationsAndOnYourMind(t *testing.T) {
 		t.Fatalf("board: %+v", b)
 	}
 }
+
+func TestDatedAndRepeating(t *testing.T) {
+	now := time.Date(2027, 6, 1, 12, 0, 0, 0, time.Local)
+	ev := &Kind{Name: "event", Dated: true, lead: []time.Duration{30 * 24 * time.Hour, 7 * 24 * time.Hour}}
+	ch := &Kind{Name: "chore", every: 90 * 24 * time.Hour}
+	soon := &Place{Key: "a", Name: "2027-06-14 Anniversary", Host: "local", Exists: true, kind: ev}
+	far := &Place{Key: "b", Name: "2027-12-25 Christmas", Host: "local", Exists: true, kind: ev}
+	gone := &Place{Key: "c", Name: "2027-05-01 Trip", Host: "local", Exists: true, kind: ev}
+	done := now.Add(-100 * 24 * time.Hour)
+	filter := &Place{Key: "d", Name: "furnace filter", Host: "local", Exists: true, kind: ch}
+	filter.LastUpdate = &done
+	fresh := &Place{Key: "e", Name: "gutters", Host: "local", Exists: true, kind: ch}
+	ix := &Index{cfg: &Config{Kinds: []*Kind{ev, ch}, stale: 90 * 24 * time.Hour}, now: now, Places: []*Place{soon, far, gone, filter, fresh}}
+	for _, p := range ix.Places {
+		ix.due(p)
+	}
+	if !soon.Date || soon.Past || !gone.Past || !filter.Overdue || fresh.Overdue || fresh.Due == nil {
+		t.Fatalf("due: soon %+v gone %+v filter %+v fresh %+v", soon, gone, filter, fresh)
+	}
+	if got := inDays(now, *soon.Due); got != "in 13 days" {
+		t.Fatal(got)
+	}
+	var sections []string
+	for _, r := range board(ix, now) {
+		sections = append(sections, r.Section+":"+r.Title)
+	}
+	want := "Overdue:furnace filter Due soon:gutters Coming up:2027-06-14 Anniversary"
+	if strings.Join(sections, " ") != want {
+		t.Fatalf("board: %v", sections)
+	}
+	var checks []string
+	for _, f := range ix.checks(false) {
+		checks = append(checks, f.Check+":"+f.Name+":"+f.Fixes[0].ID)
+	}
+	if strings.Join(checks, " ") != "overdue:furnace filter:done past:2027-05-01 Trip:close" {
+		t.Fatalf("checks: %v", checks)
+	}
+}
