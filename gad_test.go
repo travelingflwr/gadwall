@@ -773,13 +773,25 @@ func TestSurfaceHidesAndReacts(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := sf.view()
-	if v.Hidden != 1 || len(v.Sources[0].Cards) != 0 || v.Reacted["metar:KPHX"] != "not" {
+	if len(v.Handled) != 1 || len(v.Sources[0].Cards) != 0 || v.Handled[0].Verdict != "not" {
 		t.Errorf("view %+v", v)
 	}
-	// A changed card comes back.
-	sf.f.Sources["metar"].Cards[0].Title = "KPHX now · IFR"
-	if v := sf.view(); v.Hidden != 0 {
-		t.Error("a changed card should show again")
+	// A worse flight category brings it back; undo does too.
+	sf.f.Sources["metar"].Cards[0].Tag = "IFR"
+	if v := sf.view(); len(v.Handled) != 0 {
+		t.Error("a new category should bring the card back")
+	}
+	sf.f.Sources["metar"].Cards[0].Tag = ""
+	if err := sf.react("metar:KPHX", "clear"); err != nil || len(sf.view().Handled) != 0 {
+		t.Error("undo should bring it back")
+	}
+	now := time.Now()
+	h := handled{At: now.Add(-48 * time.Hour), Level: "info"}
+	if stillHandled(h, Card{ID: "weather:X", Level: "info"}, now) {
+		t.Error("a status card comes back the next day")
+	}
+	if !stillHandled(h, Card{ID: "rex:a", Picked: true}, now) {
+		t.Error("a pick stays handled")
 	}
 	if kb, err := readKB(); err != nil || !strings.Contains(kb, `name="SKILL.md"`) || strings.Index(kb, "SKILL.md") > strings.Index(kb, "about.md") {
 		t.Errorf("kb %v", err)

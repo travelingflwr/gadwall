@@ -80,7 +80,7 @@ type nwsPoint struct {
 type surfaceFile struct {
 	Sources map[string]*sourceState `json:"sources"`
 	Points  map[string]nwsPoint     `json:"points"`
-	Hidden  map[string]string       `json:"hidden"` // card id: the title hidden ("not this")
+	Handled map[string]handled      `json:"handled"` // card id: when you reacted, and what it was then
 }
 
 type Reaction struct {
@@ -165,8 +165,8 @@ func newSurfacer(cfg *Config) *surfacer {
 	if sf.f.Points == nil {
 		sf.f.Points = map[string]nwsPoint{}
 	}
-	if sf.f.Hidden == nil {
-		sf.f.Hidden = map[string]string{}
+	if sf.f.Handled == nil {
+		sf.f.Handled = map[string]handled{}
 	}
 	keep := map[string]bool{}
 	for _, s := range sf.sources {
@@ -271,30 +271,74 @@ func (sf *surfacer) check(s source) {
 			cards[i].Source, cards[i].Topic = s.name, s.topic
 		}
 		st.Err, st.Note, st.Cards, st.Next = "", note, cards, now.Add(s.every)
+		live := map[string]bool{}
+		for _, x := range sf.f.Sources {
+			for _, c := range x.Cards {
+				live[c.ID] = true
+			}
+		}
+		for id := range sf.f.Handled {
+			if !live[id] {
+				delete(sf.f.Handled, id)
+			}
+		}
 	}
 	sf.save()
 }
 
+// handled is a card you reacted to: like inbox zero, it's off the page
+// until something new happens to it.
+type handled struct {
+	At      time.Time `json:"at"`
+	Verdict string    `json:"verdict"`
+	Level   string    `json:"level"`
+	Tag     string    `json:"tag"`
+}
+
+var levelRank = map[string]int{"info": 0, "notice": 1, "alert": 2}
+
+// stillHandled says whether a card you reacted to stays off the page. A
+// one-off card (Claude's picks, a weather alert) stays off. A card that
+// shows a current state (a forecast, an airport report) comes back when
+// something new happens: a higher level, a different flag or flight
+// category, or a new day.
+func stillHandled(h handled, c Card, now time.Time) bool {
+	if c.Picked || strings.Contains(c.ID, ":alert:") {
+		return true
+	}
+	if levelRank[c.Level] > levelRank[h.Level] {
+		return false
+	}
+	if c.Tag != "" && c.Tag != h.Tag {
+		return false
+	}
+	y1, m1, d1 := h.At.Date()
+	y2, m2, d2 := now.Date()
+	return y1 == y2 && m1 == m2 && d1 == d2
+}
+
+type handledCard struct {
+	Card
+	Verdict string    `json:"verdict"`
+	When    time.Time `json:"handled_at"`
+}
+
 type surfaceView struct {
-	Now     time.Time         `json:"now"`
-	Sources []*sourceState    `json:"sources"`
-	Hidden  int               `json:"hidden"`
-	Reacted map[string]string `json:"reacted"` // card id: your last verdict on it
+	Now     time.Time      `json:"now"`
+	Sources []*sourceState `json:"sources"`
+	Handled []handledCard  `json:"handled"`
 }
 
 func (sf *surfacer) view() surfaceView {
 	sf.mu.Lock()
 	defer sf.mu.Unlock()
-	v := surfaceView{Now: time.Now(), Reacted: map[string]string{}}
-	for _, r := range readReactions(200) {
-		v.Reacted[r.ID] = r.Verdict
-	}
+	v := surfaceView{Now: time.Now()}
 	for _, s := range sf.sources {
 		st := *sf.f.Sources[s.name]
 		var cards []Card
 		for _, c := range st.Cards {
-			if t, ok := sf.f.Hidden[c.ID]; ok && t == c.Title {
-				v.Hidden++
+			if h, ok := sf.f.Handled[c.ID]; ok && stillHandled(h, c, v.Now) {
+				v.Handled = append(v.Handled, handledCard{c, h.Verdict, h.At})
 				continue
 			}
 			cards = append(cards, c)
@@ -309,7 +353,7 @@ func (sf *surfacer) react(id, verdict string) error {
 	switch verdict {
 	case "useful", "less", "not", "clear":
 	default:
-		return fmt.Errorf("a reaction is useful, less, not or clear")
+		return fmt.Errorf("a reaction is useful, less, not or clear (undo)")
 	}
 	sf.mu.Lock()
 	var card *Card
@@ -325,8 +369,10 @@ func (sf *surfacer) react(id, verdict string) error {
 		return fmt.Errorf("that card has gone; the page will catch up")
 	}
 	r := Reaction{At: time.Now(), ID: id, Topic: card.Topic, Title: card.Title, Verdict: verdict}
-	if verdict == "not" {
-		sf.f.Hidden[id] = card.Title
+	if verdict == "clear" {
+		delete(sf.f.Handled, id)
+	} else {
+		sf.f.Handled[id] = handled{At: r.At, Verdict: verdict, Level: card.Level, Tag: card.Tag}
 	}
 	sf.save()
 	sf.mu.Unlock()

@@ -65,6 +65,17 @@ h2{font-size:22px;letter-spacing:-.02em;margin:10px 0 4px;display:flex;align-ite
 .react{border:1px solid var(--line);background:transparent;border-radius:999px;padding:2px 10px;font-size:12.5px;min-height:28px}
 .react[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .empty{color:var(--mute);font-size:14px;padding:8px 0}
+.card.gone{transition:opacity .35s,transform .35s;opacity:0;transform:scale(.97)}
+.zero{text-align:center;padding:56px 16px 40px}
+.zero .big{font-family:"Space Grotesk",Inter,sans-serif;font-size:44px;font-weight:700;letter-spacing:-.03em;margin:0}
+.zero blockquote{font-family:"Space Grotesk",Inter,sans-serif;font-size:22px;line-height:1.35;max-width:34em;margin:18px auto 8px;font-weight:500}
+.zero .sub{color:var(--mute);font-size:14px}
+details.handled{margin:10px 0 30px;font-size:14px}
+details.handled summary{cursor:pointer;color:var(--mute);font-weight:600}
+.hrow{display:flex;gap:10px;align-items:baseline;padding:6px 2px;border-bottom:1px solid var(--line)}
+.hrow .t{flex:1}
+.hrow .v{color:var(--mute);font-size:12.5px;white-space:nowrap}
+.hrow button{border:0;background:transparent;text-decoration:underline;color:var(--mute);font-size:13px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.on{opacity:1}#toast.err{background:var(--alert);color:#fff}
 </style>
@@ -88,7 +99,7 @@ h2{font-size:22px;letter-spacing:-.02em;margin:10px 0 4px;display:flex;align-ite
 let TOKEN = "__GAD_TOKEN__";
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
-let V = null, lastOK = null, seen = new Set(), first = true;
+let V = null, lastOK = null, seen = new Set(), first = true, S_open = false;
 
 async function freshToken() {
   const html = await (await fetch("/surface", {cache: "no-store"})).text();
@@ -133,12 +144,26 @@ function late(src) {
   return now() > new Date(src.next).getTime() + grace;
 }
 
+// Inbox zero: lines for when everything's handled. Written for this page.
+const ZERO = [
+  "The sky changes every hour. You don't have to.",
+  "Clear of clouds, clear of cards. Ceiling unlimited.",
+  "Nothing new on the wind. Go make something.",
+  "Every gauge in the green. Look up for a while.",
+  "The forecast for the next hour: yours.",
+  "All the weather in the world can wait a minute.",
+  "Wheels up on whatever you've been meaning to start.",
+  "No news is a tailwind.",
+  "The terminal's quiet. That's the sound of things working.",
+  "Somewhere a front is moving in. Not here, not now.",
+  "Caught up. The best visibility is ten miles and a free afternoon.",
+  "Rex is steady, the airports are reporting, the cabin's still standing.",
+];
 function cardHTML(c, src) {
-  const reacted = V.reacted[c.id] || "";
   const lvl = c.level !== "info" ? `<span class="tag ${esc(c.level)}">${c.level === "alert" ? "Alert" : "Notice"}</span>` : "";
   const tag = c.tag ? `<span class="tag ${/^(VFR|MVFR|IFR|LIFR)$/.test(c.tag) ? esc(c.tag) : ""}">${esc(c.tag)}</span>` : "";
   const isNew = !first && !seen.has(c.id + c.title);
-  const btn = (v, label) => `<button class="react" type="button" data-id="${esc(c.id)}" data-v="${v}" aria-pressed="${reacted === v}">${label}</button>`;
+  const btn = (v, label) => `<button class="react" type="button" data-id="${esc(c.id)}" data-v="${v}">${label}</button>`;
   return `<article class="card ${esc(c.level)}${late(src) ? " stale" : ""}${isNew ? " fresh" : ""}">
     <div class="title">${lvl}${tag}${esc(c.title)}</div>
     ${c.body ? `<div class="body">${esc(c.body)}</div>` : ""}
@@ -170,10 +195,26 @@ function render() {
     const notes = srcs.filter(s => s.note).map(s => `<p class="note">Claude: ${esc(s.note)}</p>`).join("");
     html += `<section><h2>${esc(name)}</h2><div class="srcs">${srcs.map(srcHTML).join("")}</div>${notes}
       ${cards.length ? `<div class="grid">${cards.map(([c, s]) => cardHTML(c, s)).join("")}</div>`
-        : `<div class="empty">${srcs.some(s => s.running) ? "Looking…" : srcs.every(s => !s.checked || s.checked.startsWith("0001")) ? "Not checked yet." : "Nothing to bring up right now."}</div>`}</section>`;
+        : `<div class="empty">${srcs.some(s => s.running) ? "Looking…" : srcs.every(s => !s.checked || s.checked.startsWith("0001")) ? "Not checked yet."
+          : (V.handled || []).some(h => srcs.some(s => s.name === h.source)) ? "All caught up here." : "Nothing to bring up right now."}</div>`}</section>`;
   }
-  if (!html) html = `<div class="empty">Nothing is set up yet: add a [surface] section to the config (see the README).</div>`;
+  const liveN = V.sources.reduce((n, s) => n + (s.cards || []).length, 0);
+  const handled = V.handled || [];
+  if (!V.sources.length) html = `<div class="empty">Nothing is set up yet: add a [surface] section to the config (see the README).</div>`;
+  else if (!liveN && handled.length) {
+    const day = Math.floor(now() / 86400000), line = ZERO[(day + handled.length) % ZERO.length];
+    html = `<div class="zero"><p class="big">Inbox zero.</p><blockquote>${esc(line)}</blockquote>
+      <p class="sub">Cards come back when something new happens: a flag, a worse category, a new alert, a new day.</p></div>`;
+  }
+  if (handled.length) {
+    const word = {useful: "Useful", less: "Less of this", not: "Not this"};
+    html += `<details class="handled"${S_open ? " open" : ""}><summary>Handled (${handled.length})</summary>
+      ${handled.map(c => `<div class="hrow"><span class="t">${esc(c.title)}</span><span class="v">${esc(word[c.verdict] || c.verdict)} · ${esc(rel(c.handled_at))}</span>
+        <button type="button" data-undo="${esc(c.id)}">Undo</button></div>`).join("")}</details>`;
+  }
   $("#sections").innerHTML = html;
+  const d = document.querySelector("details.handled");
+  if (d) d.addEventListener("toggle", () => S_open = d.open);
   for (const s of V.sources) for (const c of s.cards || []) seen.add(c.id + c.title);
   first = false;
   live();
@@ -183,11 +224,11 @@ function live() {
   const lateN = V ? V.sources.filter(late).length : 0;
   const checked = V ? V.sources.map(s => s.checked).filter(c => c && !c.startsWith("0001")).sort().pop() : null;
   $("#dot").className = "dot " + (ok && !lateN ? "on" : "bad");
-  $("#liveText").textContent = !ok ? "Not answering" : lateN ? lateN + " late" : "Live · last check " + rel(checked);
+  const newN = V ? V.sources.reduce((n, s) => n + (s.cards || []).length, 0) : 0;
+  $("#liveText").textContent = !ok ? "Not answering" : lateN ? lateN + " late" : (newN ? newN + " to look at · " : "Inbox zero · ") + "last check " + rel(checked);
   let b = "";
   if (!ok && lastOK) b += `<div class="banner">The manager isn't answering, so nothing here is changing. These cards are from ${esc(clock(new Date(lastOK).toISOString()))}.</div>`;
   if (ok && lateN) b += `<div class="banner notice">${lateN === 1 ? "A source is" : lateN + " sources are"} late, so some cards are older than they should be. Late ones are faded.</div>`;
-  if (V && V.hidden) b += "";
   $("#banners").innerHTML = b;
 }
 async function load() {
@@ -197,12 +238,14 @@ async function load() {
 document.addEventListener("click", async e => {
   const r = e.target.closest(".react");
   if (r) {
-    const v = r.getAttribute("aria-pressed") === "true" ? "clear" : r.dataset.v;
-    try { await api("react", {id: r.dataset.id, verdict: v});
-      toast(v === "not" ? "Hidden. It'll stay away until it changes." : v === "clear" ? "Cleared" : "Noted, for tuning"); load(); }
+    const card = r.closest(".card");
+    try { await api("react", {id: r.dataset.id, verdict: r.dataset.v});
+      card.classList.add("gone"); setTimeout(load, 350); }
     catch (err) { toast(err.message, true); }
     return;
   }
+  const u = e.target.closest("[data-undo]");
+  if (u) { try { await api("react", {id: u.dataset.undo, verdict: "clear"}); seen.delete(u.dataset.undo); load(); } catch (err) { toast(err.message, true); } return; }
   const c = e.target.closest("[data-check]");
   if (c) { c.disabled = true; try { await api("surfacecheck", {source: c.dataset.check}); setTimeout(load, 800); } catch (err) { toast(err.message, true); } return; }
   if (e.target.id === "checkAll") { try { await api("surfacecheck", {source: ""}); toast("Checking everything"); setTimeout(load, 800); } catch (err) { toast(err.message, true); } }
