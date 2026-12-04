@@ -41,7 +41,7 @@ const usage = `gad (Gadwall): your work, by kind, and the agent threads on it.
                                          a tab in that topic's session, running the agent there
   gad threads topics [--current S] | places | agents   New Thread's choices, as palette rows
   gad threads go --client APP --session S [--window W] [--host H]   show one in a Rex app
-  gad ui [--below] [--app APP]           the manager: everything above in a page, in a pane beside this one
+  gad ui (or gui) [--below] [--app APP]  the manager: everything above in a page, in a pane beside this one
   gad serve [--addr HOST:PORT]           the manager's server (127.0.0.1:7357); gad ui starts it
   gad config [init]                      where the config is; init writes an example
   gad doctor                             check the setup, and each machine's
@@ -159,7 +159,7 @@ func run(argv []string) error {
 	if cmd == "serve" {
 		return serveCmd(rest)
 	}
-	if cmd == "ui" {
+	if cmd == "ui" || cmd == "gui" {
 		return uiCmd(rest)
 	}
 	e, err := setup()
