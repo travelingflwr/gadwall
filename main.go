@@ -48,6 +48,8 @@ const usage = `gad (Gadwall): your work, by kind, and the agent threads on it.
   gad threads machines                   where a thread can go, as palette rows
   gad threads resume --conv ID --dir DIR (--session ID | --topic NAME)   pick a conversation back up in a new tab
   gad life [--root ~/Life]               set up the life areas: kinds, folders and templates
+  gad find <words…> [--json|--rows]      search every captured conversation's words (Atuin)
+  gad link | unlink <place> <conv id>    bring a conversation from elsewhere into a place, or take it out
   gad talks <place> [--json|--rows]      every conversation captured in a place's folder, newest first
   gad think                              the quiet places (Dreaming), most recently talked about first, as palette rows
   gad threads tidy [--json|--rows]       tabs worth archiving: a conversation open twice, a closed or parked place, quiet ones
@@ -171,6 +173,9 @@ func run(argv []string) error {
 	}
 	if cmd == "life" {
 		return lifeCmd(rest)
+	}
+	if cmd == "find" {
+		return findCmd(rest)
 	}
 	if cmd == "talks" {
 		return talksCmd(rest)
@@ -393,6 +398,24 @@ func run(argv []string) error {
 			return err
 		})
 
+	case "link", "unlink":
+		if err := need(2, "<place> <conversation id>"); err != nil {
+			return err
+		}
+		return mutate(func(ix *Index, p *Place) error {
+			m := e.store.meta(p.Key)
+			var keep []string
+			for _, id := range m.Links {
+				if id != a.pos[1] {
+					keep = append(keep, id)
+				}
+			}
+			if cmd == "link" {
+				keep = append(keep, a.pos[1])
+			}
+			m.Links = keep
+			return nil
+		})
 	case "every":
 		if err := need(2, "<place> <30d|default>"); err != nil {
 			return err

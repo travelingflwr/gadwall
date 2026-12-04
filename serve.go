@@ -46,7 +46,7 @@ type server struct {
 // changes are the gad commands the page may run, and how many positional
 // arguments each needs at least.
 var changes = map[string]int{
-	"note": 1, "tag": 1, "park": 1, "open": 1, "close": 1, "sev": 2, "updated": 1, "done": 1, "every": 2,
+	"note": 1, "tag": 1, "park": 1, "open": 1, "close": 1, "sev": 2, "updated": 1, "done": 1, "every": 2, "link": 2, "unlink": 2,
 	"ignore": 2, "resolve": 1, "new": 2, "mkdir": 2,
 }
 
@@ -165,6 +165,13 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 		}
 		ix := e.index(true)
 		reply(w, board(ix, ix.now), nil)
+	case "find":
+		out, err := s.run(60*time.Second, append([]string{"find", "--json", "--"}, strings.Fields(r.URL.Query().Get("q"))...)...)
+		var v any
+		if err == nil {
+			err = json.Unmarshal([]byte(out), &v)
+		}
+		reply(w, v, err)
 	case "talks":
 		// Every conversation captured in a place's folder.
 		out, err := s.run(30*time.Second, "talks", r.URL.Query().Get("place"), "--json")

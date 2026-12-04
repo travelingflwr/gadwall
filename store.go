@@ -22,11 +22,12 @@ type Meta struct {
 	LastUpdate *time.Time `json:"last_update,omitempty"` // the last update sent (cases)
 	Ignore     []string   `json:"ignore,omitempty"`      // Tidy Up checks not to raise again
 	Every      string     `json:"every,omitempty"`       // a chore's own interval, instead of its kind's
+	Links      []string   `json:"links,omitempty"`       // conversations from elsewhere that belong here (session ids)
 }
 
 func (m *Meta) empty() bool {
 	return m.Note == "" && len(m.Tags) == 0 && m.Status == "" && m.Sev == 0 &&
-		m.Created == nil && m.LastUpdate == nil && len(m.Ignore) == 0 && m.Every == ""
+		m.Created == nil && m.LastUpdate == nil && len(m.Ignore) == 0 && m.Every == "" && len(m.Links) == 0
 }
 
 func (m *Meta) ignores(check string) bool {

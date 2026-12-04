@@ -249,9 +249,13 @@ function talks(p, k) {
   const cs = (S.talks || {})[p.key];
   if (!cs) return '<h3>Conversations</h3><p class="spin">…</p>';
   const head = `<h3>Conversations</h3>${k.quiet ? '<p class="note">Continue picks one back up; a new one starts with Claude reading the notes and where you left off.</p>' : ""}`;
-  if (!cs.length) return head + '<p class="note">None yet.</p>';
-  return head + '<div class="lines">' + cs.slice(0, 12).map((c, i) => `<div class="line"><div class="row" style="cursor:default">
-    <span class="name">${esc(c.title || "Untitled conversation")}</span>
+  const bring = k.quiet ? `<div class="acts"><input id="findq" type="text" placeholder="Bring in an earlier conversation: words from it" value="${esc(S.findq || "")}">
+    <button class="btn quiet" data-act="find">Search</button></div>${(S.found || []).map((c, i) => `<div class="line"><div class="row" style="cursor:default">
+    <span class="name">${esc(c.title || "Untitled conversation")}</span><span class="facts">${esc(ago(c.updated))}
+    <button class="btn" data-act="link" data-i="${i}">Bring In</button></span><span class="what">${esc(c.cwd)}</span></div></div>`).join("")}` : "";
+  if (!cs.length) return head + '<p class="note">None yet.</p>' + bring;
+  return bring + head + '<div class="lines">' + cs.slice(0, 12).map((c, i) => `<div class="line"><div class="row" style="cursor:default">
+    <span class="name">${esc(c.title || "Untitled conversation")}${c.linked ? '<span class="tag">brought in</span>' : ""}</span>
     <span class="facts">${esc(ago(c.updated))}${c.messages ? " · " + c.messages + " messages" : ""}
       <button class="btn quiet" data-act="resume" data-i="${i}">Continue</button></span></div></div>`).join("") + "</div>"
     + (cs.length > 12 ? `<p class="note">and ${cs.length - 12} older</p>` : "");
@@ -478,6 +482,17 @@ $("#view").addEventListener("click", async e => {
       await change(fix === "ignore" ? ["ignore", f.key, f.check] : [fix, f.key]); break;
     }
     case "go": show(S.threads.threads[+b.dataset.i]); break;
+    case "find": {
+      S.findq = $("#findq").value.trim(); if (!S.findq) break;
+      try { S.found = await api("find?q=" + encodeURIComponent(S.findq)); if (!S.found.length) toast("No conversation has all of those words"); }
+      catch (err) { toast(err.message, true); } render(); break;
+    }
+    case "link": {
+      const c = S.found[+b.dataset.i];
+      await change(["link", key, c.id], "Brought in");
+      S.found = null; S.findq = "";
+      S.talks[key] = await api("talks?place=" + encodeURIComponent(key)); render(); break;
+    }
     case "done": await change(["done", key], "Done; it comes back when it’s due again"); break;
     case "every": await change(["every", key, $("#every").value.trim() || "default"], "Saved"); break;
     case "moving": S.moving = +b.dataset.i < 0 ? null : +b.dataset.i; render();

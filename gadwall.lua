@@ -476,7 +476,23 @@ end
 -- Think (Dreaming)
 ---------------------------------------------------------------------------
 
-local NEW_SUBJECT, NEW_TALK = "\0new-subject", "\0new-talk"
+local NEW_SUBJECT, NEW_TALK, BRING_IN = "\0new-subject", "\0new-talk", "\0bring-in"
+
+-- bring_in finds an earlier conversation by its words and links it to a
+-- subject, so it's listed and continued there.
+local function bring_in(key)
+  local words, why = rex.ui.input{ title = "Bring In a Conversation", placeholder = "Words from it: what you talked about", confirm = "Search" }
+  if words == nil then return stop(why) end
+  local args = { "find", "--rows", "--" }
+  for w in words:gmatch("%S+") do args[#args + 1] = w end
+  local rows = gad_json(args, 60)
+  if #rows == 0 then return tell("No conversation has all of those words") end
+  local conv
+  conv, why = rex.ui.pick{ title = "Bring In", placeholder = "Which conversation", confirm = "Bring In", items = rows }
+  if conv == nil then return stop(why) end
+  gad({ "link", key, conv })
+  return conv
+end
 
 -- think picks a subject (or a new one), then a conversation in it to
 -- continue (or a new one), and opens it in the Dreaming topic. Every
@@ -498,8 +514,13 @@ local function think(ctx)
   else
     local talks = gad_json({ "talks", key, "--rows" }, 30)
     table.insert(talks, 1, { id = NEW_TALK, title = "New Conversation", subtitle = "Claude reads the notes and where you left off first", icon = "plus" })
+    talks[#talks + 1] = { id = BRING_IN, title = "Bring In a Conversation…", subtitle = "An earlier one, from anywhere, found by its words", icon = "tray.and.arrow.down" }
     conv, why = rex.ui.pick{ title = "Think", placeholder = "Continue which conversation", confirm = "Open", items = talks }
     if conv == nil then return stop(why) end
+    if conv == BRING_IN then
+      conv = bring_in(key)
+      if conv == nil then return end
+    end
   end
   local r
   if conv == NEW_TALK then

@@ -58,6 +58,7 @@ Dreaming is for long conversations with Claude about big things: AI and society,
 
 - **Every conversation is indexed.** Atuin captures each one started in the subject's folder; `gad talks <subject>`, Think… and the manager's place view list them, newest first.
 - **Any of them can be continued.** Continue opens a tab in the Dreaming topic running `atuin resume`, with the whole conversation.
+- **Earlier conversations can be brought in.** Bring In a Conversation… (in Think…, or the search box on a subject in the manager) searches the words of every conversation Atuin has, from any folder, and links the one you pick to the subject (`gad find`, `gad link`). It's listed and continued there like the rest.
 - **It never nags.** The kind is `quiet`: never stale, never in Tidy Up. Instead Today has an **On your mind** line, a different subject each day, from those not talked about in the last three days.
 
 ```toml
