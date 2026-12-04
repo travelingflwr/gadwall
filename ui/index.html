@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>t3p manager</title>
+<title>Gadwall</title>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE work: a control desk for one person's projects and agent threads
@@ -89,7 +89,7 @@ th{color:var(--mute);font-weight:600;border-bottom:1.5px solid var(--ink)}
 </head>
 <body>
 <header class="bar">
-  <h1>t3p</h1>
+  <h1>Gadwall</h1>
   <nav class="tabs" role="tablist" id="tabs">
     <button role="tab" data-v="today">Today<span class="n" id="n-today"></span></button>
     <button role="tab" data-v="places">Places<span class="n" id="n-places"></span></button>
@@ -129,15 +129,15 @@ th{color:var(--mute);font-weight:600;border-bottom:1.5px solid var(--ink)}
 
 <script>
 {
-const TOKEN = "__T3P_TOKEN__";
+const TOKEN = "__GAD_TOKEN__";
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 const S = {view: "today", places: null, kinds: [], machines: {}, board: null, check: null, threads: null, topics: null, agents: null,
   apps: [], open: null, q: "", kind: "", status: "open", reach: false, config: null, doctor: null};
 
 async function api(path, body) {
-  const r = await fetch("/api/" + path, body === undefined ? {headers: {"X-T3P-Token": TOKEN}}
-    : {method: "POST", headers: {"X-T3P-Token": TOKEN, "Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const r = await fetch("/api/" + path, body === undefined ? {headers: {"X-Gad-Token": TOKEN}}
+    : {method: "POST", headers: {"X-Gad-Token": TOKEN, "Content-Type": "application/json"}, body: JSON.stringify(body)});
   const j = await r.json().catch(() => ({error: r.statusText}));
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -175,10 +175,10 @@ function fillApps() {
 }
 function remembered() {
   const h = new URLSearchParams(location.hash.slice(1)).get("app");
-  if (h) { try { localStorage.setItem("t3p.app", h); } catch (e) {} return h; }
-  try { return localStorage.getItem("t3p.app") || ""; } catch (e) { return ""; }
+  if (h) { try { localStorage.setItem("gad.app", h); } catch (e) {} return h; }
+  try { return localStorage.getItem("gad.app") || ""; } catch (e) { return ""; }
 }
-$("#app").addEventListener("change", e => { try { localStorage.setItem("t3p.app", e.target.value); } catch (x) {} });
+$("#app").addEventListener("change", e => { try { localStorage.setItem("gad.app", e.target.value); } catch (x) {} });
 
 // ---- views ----
 function render() {

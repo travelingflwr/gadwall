@@ -1,8 +1,8 @@
 package main
 
-// Other machines. Each machine runs its own t3p, which owns the places whose
+// Other machines. Each machine runs its own gad, which owns the places whose
 // folders are there: their notes, statuses, due dates. To show everything,
-// this t3p asks each machine's t3p for its places in one SSH call and
+// this gad asks each machine's gad for its places in one SSH call and
 // merges them in. A change to a place goes to the machine that owns it. Nothing is copied
 // between machines, so there's nothing to keep in sync, and work that lives
 // on one machine stays there.
@@ -20,10 +20,10 @@ import (
 type Machine struct {
 	Name string `toml:"name"` // what to call it
 	SSH  string `toml:"ssh"`  // the ssh destination; default Name
-	T3P  string `toml:"t3p"`  // t3p there; default ~/.local/bin/t3p
+	Gad  string `toml:"gad"`  // gad there; default ~/.local/bin/gad
 }
 
-// Export is what `t3p export` prints: a machine's own view, for another t3p.
+// Export is what `gad export` prints: a machine's own view, for another gad.
 type Export struct {
 	Machine string     `json:"machine,omitempty"`
 	Home    string     `json:"home"`
@@ -65,10 +65,10 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// command is the remote command line: t3p there and its arguments, each
+// command is the remote command line: gad there and its arguments, each
 // quoted, so nothing in a name or a note is read by the shell.
 func (m *Machine) command(args ...string) string {
-	bin := orDefault(m.T3P, "~/.local/bin/t3p")
+	bin := orDefault(m.Gad, "~/.local/bin/gad")
 	var prog string
 	if strings.HasPrefix(bin, "~/") {
 		prog = `"$HOME"/` + shQuote(bin[2:])
@@ -82,13 +82,13 @@ func (m *Machine) command(args ...string) string {
 	return strings.Join(parts, " ")
 }
 
-// sshRun runs t3p on m. A var, so tests can stand in for ssh.
+// sshRun runs gad on m. A var, so tests can stand in for ssh.
 var sshRun = func(m *Machine, timeout time.Duration, args ...string) (string, error) {
 	return runProcess(timeout, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
 		orDefault(m.SSH, m.Name), m.command(args...))
 }
 
-// run runs a t3p command on m. --local goes right after the command, before
+// run runs a gad command on m. --local goes right after the command, before
 // any "--", so it's never read as text (a note's words).
 func (m *Machine) run(timeout time.Duration, args ...string) (string, error) {
 	if len(args) > 0 {
@@ -96,7 +96,7 @@ func (m *Machine) run(timeout time.Duration, args ...string) (string, error) {
 	}
 	out, err := sshRun(m, timeout, args...)
 	if err != nil {
-		return out, fmt.Errorf("%s: %s", m.Name, strings.TrimPrefix(err.Error(), "t3p: "))
+		return out, fmt.Errorf("%s: %s", m.Name, strings.TrimPrefix(err.Error(), "gad: "))
 	}
 	return out, nil
 }
@@ -113,7 +113,7 @@ func (m *Machine) fetch() (ex *Export, offline bool, err error) {
 	if err == nil {
 		ex = &Export{}
 		if jerr := json.Unmarshal([]byte(out), ex); jerr != nil {
-			err = fmt.Errorf("%s: t3p export: %w", m.Name, jerr)
+			err = fmt.Errorf("%s: gad export: %w", m.Name, jerr)
 		} else {
 			if data, merr := json.Marshal(ex); merr == nil {
 				os.MkdirAll(filepath.Dir(cachePath(m.Name)), 0o755)

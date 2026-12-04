@@ -1,12 +1,12 @@
 package main
 
-// t3p serve: the manager, a page for seeing and changing everything t3p
+// gad serve: the manager, a page for seeing and changing everything gad
 // knows (places, threads and topics, today's board, Tidy Up, the config),
 // served on this machine for a browser in a Rex pane.
 //
-// The page reads through a small JSON API. Every change runs t3p itself
+// The page reads through a small JSON API. Every change runs gad itself
 // with the same arguments the palette uses, so a change to another
-// machine's place still goes to that machine's t3p, and nothing here can do
+// machine's place still goes to that machine's gad, and nothing here can do
 // more than the command line can.
 //
 // It listens on 127.0.0.1 by default. Each page carries a token that every
@@ -39,11 +39,11 @@ const defaultAddr = "127.0.0.1:7357"
 
 type server struct {
 	token string
-	self  string // this t3p binary, which every change runs
+	self  string // this gad binary, which every change runs
 	addr  string
 }
 
-// changes are the t3p commands the page may run, and how many positional
+// changes are the gad commands the page may run, and how many positional
 // arguments each needs at least.
 var changes = map[string]int{
 	"note": 1, "tag": 1, "park": 1, "open": 1, "close": 1, "sev": 2, "updated": 1,
@@ -69,7 +69,7 @@ func serveCmd(rest []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("t3p manager on http://" + addr)
+	fmt.Println("gad manager on http://" + addr)
 	return (&http.Server{Handler: s.guard(mux), ReadHeaderTimeout: 10 * time.Second}).Serve(ln)
 }
 
@@ -86,7 +86,7 @@ func (s *server) guard(next http.Handler) http.Handler {
 			http.Error(w, "not this server", http.StatusForbidden)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("X-T3P-Token") != s.token {
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.Header.Get("X-Gad-Token") != s.token {
 			http.Error(w, "no token", http.StatusForbidden)
 			return
 		}
@@ -102,7 +102,7 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'")
-	fmt.Fprint(w, strings.Replace(managerPage, "__T3P_TOKEN__", s.token, 1))
+	fmt.Fprint(w, strings.Replace(managerPage, "__GAD_TOKEN__", s.token, 1))
 }
 
 func reply(w http.ResponseWriter, v any, err error) {
@@ -117,7 +117,7 @@ func reply(w http.ResponseWriter, v any, err error) {
 	enc.Encode(v)
 }
 
-// placeView is a place as the page shows it: everything t3p knows, plus the
+// placeView is a place as the page shows it: everything gad knows, plus the
 // palette's one-line facts and its answer to "what is this?".
 type placeView struct {
 	*Place
@@ -224,7 +224,7 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	switch path {
 	case "do":
-		// A change, as `t3p <command> <args>…`. Its output is JSON for
+		// A change, as `gad <command> <args>…`. Its output is JSON for
 		// resolve, new and mkdir, a line of text for the rest.
 		if len(body.Args) == 0 {
 			reply(w, nil, errors.New("no command"))
@@ -232,7 +232,7 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 		}
 		need, ok := changes[body.Args[0]]
 		if !ok || len(body.Args)-1 < need {
-			reply(w, nil, fmt.Errorf("t3p %s isn't something the manager runs", body.Args[0]))
+			reply(w, nil, fmt.Errorf("gad %s isn't something the manager runs", body.Args[0]))
 			return
 		}
 		out, err := s.run(120*time.Second, body.Args...)
@@ -279,8 +279,8 @@ func (s *server) post(w http.ResponseWriter, r *http.Request, path string) {
 	}
 }
 
-// run runs this t3p with args and returns what it printed. Its error is the
-// message it printed, without the "t3p:" in front.
+// run runs this gad with args and returns what it printed. Its error is the
+// message it printed, without the "gad:" in front.
 func (s *server) run(timeout time.Duration, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -288,7 +288,7 @@ func (s *server) run(timeout time.Duration, args ...string) (string, error) {
 	var out, errb strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(errb.String()), "t3p: "))
+		msg := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(errb.String()), "gad: "))
 		if msg == "" {
 			msg = err.Error()
 		}

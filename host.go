@@ -2,7 +2,7 @@ package main
 
 // A host is where a kind's folders are: this machine, or a WSL distro seen
 // from Windows. Everything for a WSL kind runs inside the distro through
-// wsl.exe, the way T3's own desktop app reaches its WSL backend, so t3p never
+// wsl.exe, the way T3's own desktop app reaches its WSL backend, so gad never
 // walks the slow \\wsl.localhost share.
 
 import (
@@ -216,7 +216,7 @@ func (h *wslHost) argv(args ...string) []string {
 	if h.distro != "" {
 		a = append(a, "-d", h.distro)
 	}
-	a = append(a, "--", "bash", "-lc", `exec "$@"`, "t3p")
+	a = append(a, "--", "bash", "-lc", `exec "$@"`, "gad")
 	return append(a, args...)
 }
 
@@ -226,7 +226,7 @@ func (h *wslHost) script(timeout time.Duration, body string, args ...string) (st
 	if h.distro != "" {
 		a = append(a, "-d", h.distro)
 	}
-	a = append(a, "--exec", "sh", "-c", body, "t3p")
+	a = append(a, "--exec", "sh", "-c", body, "gad")
 	return h.run(timeout, append(a, args...)...)
 }
 

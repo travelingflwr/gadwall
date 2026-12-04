@@ -1,6 +1,6 @@
 package main
 
-// What t3p does to a place: say where a thread in it works, create one from
+// What gad does to a place: say where a thread in it works, create one from
 // a template, park, close and reopen it, and the checks Tidy Up raises.
 
 import (
@@ -76,7 +76,7 @@ func joinOn(h Host, dir, name string) string {
 }
 
 // resolve says where a thread in p works. Starting one there reopens a
-// closed place. Another machine's place is resolved by its own t3p.
+// closed place. Another machine's place is resolved by its own gad.
 func (ix *Index) resolve(p *Place) (*Resolved, error) {
 	if p.owner != nil {
 		out, err := ix.forward(p, "resolve", "\x00key")
@@ -110,7 +110,7 @@ func (ix *Index) create(k *Kind, name string, sev int) (*Resolved, error) {
 	name = strings.TrimSpace(name)
 	switch {
 	case !k.Create:
-		return nil, fmt.Errorf("%s isn't a kind t3p creates (set create = true)", k.Plural)
+		return nil, fmt.Errorf("%s isn't a kind gad creates (set create = true)", k.Plural)
 	case len(k.Roots) == 0:
 		return nil, fmt.Errorf("kind %s has no roots", k.Name)
 	case name == "" || strings.HasPrefix(name, ".") || badName.MatchString(name):

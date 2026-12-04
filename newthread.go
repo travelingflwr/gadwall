@@ -172,7 +172,7 @@ func openThread(session, topic, dir, agent string, dirs []string) (*newThread, e
 	return t, nil
 }
 
-// newThreadCmd is `t3p threads topics|places|agents|new`.
+// newThreadCmd is `gad threads topics|places|agents|new`.
 func newThreadCmd(sub string, rest []string) error {
 	a := parseArgs(rest)
 	var dirs []string
@@ -200,7 +200,7 @@ func newThreadCmd(sub string, rest []string) error {
 	}
 	dir, agent := a.flags["dir"], a.flags["agent"]
 	if dir == "" {
-		return fmt.Errorf("usage: t3p threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode]")
+		return fmt.Errorf("usage: gad threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode]")
 	}
 	if agent == "" {
 		agent = agents[0].ID

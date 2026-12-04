@@ -1,6 +1,6 @@
 package main
 
-// What t3p knows that the folders don't: a note for each place, its tags,
+// What gad knows that the folders don't: a note for each place, its tags,
 // whether it's open, parked or closed, a case's severity and last update,
 // and small things to remember (the folder New Thread used last). One JSON
 // file.

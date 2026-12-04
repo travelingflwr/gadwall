@@ -1,4 +1,4 @@
-module t3p
+module gadwall
 
 go 1.27.4
 

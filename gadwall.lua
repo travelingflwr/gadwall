@@ -1,6 +1,6 @@
--- t3p in Rex: your work, by kind, and the agent threads on it, in the palette.
+-- Gadwall in Rex: your work, by kind, and the agent threads on it, in the palette.
 --
--- The work happens in the t3p binary (which kinds of work this machine has,
+-- The work happens in the gad binary (which kinds of work this machine has,
 -- git, notes, due dates, which agents run in which Rex tabs). This file only
 -- asks and shows:
 --
@@ -13,7 +13,7 @@
 --     New <Kind>…           for each kind with create = true (a case, say)
 --     Tidy Up Work…         what's stale, unreachable, overdue
 --     Manage Work…          describe, tag, park, close, reopen, severity
---     Open Manager…         all of the above in a page beside this pane (t3p ui)
+--     Open Manager…         all of the above in a page beside this pane (gad ui)
 --     Open Shell in…        a plain shell session in a place's folder
 --
 -- Picking a place on the board, or making a new one, starts a thread in it
@@ -21,9 +21,9 @@
 --
 -- Install: put this file next to init.lua, and add to it:
 --
---     require("t3p")
+--     require("gadwall")
 --
--- Optional: require("t3p").setup{ key = "alt+cmd+t", board_key = "ctrl+cmd+b", bin = "~/.local/bin/t3p" }
+-- Optional: require("gadwall").setup{ key = "alt+cmd+t", board_key = "ctrl+cmd+b", bin = "~/.local/bin/gad" }
 -- Written for Lua 5.1 (what Rex embeds). Every command runs through rex.exec
 -- with an argument list, never a shell.
 
@@ -56,33 +56,33 @@ local function expand(p)
 end
 
 ---------------------------------------------------------------------------
--- t3p
+-- gad
 ---------------------------------------------------------------------------
 
 local tools = nil
 local function find_tools()
   if tools then return tools end
-  tools = { t3p = config.bin and expand(config.bin) or (home .. (is_windows and "/.local/bin/t3p.exe" or "/.local/bin/t3p")) }
+  tools = { gad = config.bin and expand(config.bin) or (home .. (is_windows and "/.local/bin/gad.exe" or "/.local/bin/gad")) }
   return tools
 end
 
 local function fail(msg) error(tostring(msg), 0) end
 
--- t3p runs the binary and returns its output, or raises its message.
-local function t3p(args, timeout)
+-- gad runs the binary and returns its output, or raises its message.
+local function gad(args, timeout)
   local t = find_tools()
-  local argv = { t.t3p }
+  local argv = { t.gad }
   for _, a in ipairs(args) do argv[#argv + 1] = a end
   local r, err = rex.exec(argv, { timeout = timeout or 60 })
   if r == nil then fail(err) end
   if not r.ok then
-    local msg = trim(r.stderr ~= "" and r.stderr or r.stdout):gsub("^t3p:%s*", "")
-    fail(msg ~= "" and msg or ("t3p exited with status " .. tostring(r.code)))
+    local msg = trim(r.stderr ~= "" and r.stderr or r.stdout):gsub("^gad:%s*", "")
+    fail(msg ~= "" and msg or ("gad exited with status " .. tostring(r.code)))
   end
   return r.stdout
 end
 
-local function t3p_json(args, timeout) return rex.json.decode(t3p(args, timeout)) end
+local function gad_json(args, timeout) return rex.json.decode(gad(args, timeout)) end
 
 -- tell shows a one-line result in the palette.
 local function tell(msg)
@@ -92,7 +92,7 @@ end
 
 -- A person who cancels is not worth a log line.
 local function stop(why)
-  if why ~= nil and why ~= "cancelled" and why ~= "timeout" then rex.log("warn", "t3p: " .. tostring(why)) end
+  if why ~= nil and why ~= "cancelled" and why ~= "timeout" then rex.log("warn", "gad: " .. tostring(why)) end
 end
 
 ---------------------------------------------------------------------------
@@ -120,7 +120,7 @@ local function new_folder(dir, display, kind)
   args[#args + 1] = "--"
   args[#args + 1] = dir
   args[#args + 1] = name
-  return t3p_json(args).path
+  return gad_json(args).path
 end
 
 -- browse is the folder browser: Return on a repository picks it, on any
@@ -133,7 +133,7 @@ local function browse(kind, title, use)
     local args = { "browse" }
     if kind then args[#args + 1] = "--kind"; args[#args + 1] = kind end
     if dir then args[#args + 1] = dir end
-    local ok, listing = pcall(t3p_json, args)
+    local ok, listing = pcall(gad_json, args)
     if not ok then return nil, listing end
     dir = listing.dir
     local here = listing.display:match("([^/\\]+)$") or listing.display
@@ -164,7 +164,7 @@ local function browse(kind, title, use)
 end
 
 local function pick_place(title, args, extra)
-  local rows = t3p_json(args or { "rows" })
+  local rows = gad_json(args or { "rows" })
   for _, row in ipairs(extra or {}) do rows[#rows + 1] = row end
   return rex.ui.pick{ title = title, placeholder = "Filter", confirm = "Next", items = rows }
 end
@@ -173,7 +173,7 @@ end
 -- Actions
 ---------------------------------------------------------------------------
 
--- start_from_place starts a thread in what `t3p resolve` or `t3p new`
+-- start_from_place starts a thread in what `gad resolve` or `gad new`
 -- printed, once it's somewhere New Thread can open a tab.
 local start_thread -- below, with New Thread
 local function start_from_place(ctx, r)
@@ -184,7 +184,7 @@ local function start_from_place(ctx, r)
     return tell(r.name .. " is in " .. r.host .. ". Threads there aren't supported yet")
   end
   if r.skipped and #r.skipped > 0 then
-    rex.log("warn", "t3p: couldn't reach " .. table.concat(r.skipped, ", ") .. "; the agent won't get it")
+    rex.log("warn", "gad: couldn't reach " .. table.concat(r.skipped, ", ") .. "; the agent won't get it")
   end
   start_thread(ctx, r.path, r.dirs)
 end
@@ -206,19 +206,19 @@ local function new_of_kind(k)
       if sev == nil then return stop(why) end
       args[#args + 1] = "--sev"; args[#args + 1] = sev
     end
-    start_from_place(ctx, t3p_json(args, 120))
+    start_from_place(ctx, gad_json(args, 120))
   end
 end
 
 -- What each fix runs.
 local function apply_fix(fix, key, check)
-  if fix == "ignore" then return t3p({ "ignore", key, check }) end
-  if fix == "close" then return tell(trim(t3p({ "close", key }))) end
-  if fix == "updated" or fix == "park" or fix == "open" then return t3p({ fix, key }) end
+  if fix == "ignore" then return gad({ "ignore", key, check }) end
+  if fix == "close" then return tell(trim(gad({ "close", key }))) end
+  if fix == "updated" or fix == "park" or fix == "open" then return gad({ fix, key }) end
 end
 
 local function tidy()
-  local findings = t3p_json({ "check", "--json" }, 120)
+  local findings = gad_json({ "check", "--json" }, 120)
   if #findings == 0 then
     rex.ui.pick{ title = "Tidy Up", items = { { id = "ok", title = "Nothing to tidy up" } } }
     return
@@ -243,11 +243,11 @@ end
 -- Today's Board: overdue and due soon (kinds with due dates), unfinished
 -- work, then this week's. Picking one opens a thread in it.
 local function today(ctx)
-  local rows = t3p_json({ "board", "--json" }, 120)
+  local rows = gad_json({ "board", "--json" }, 120)
   if #rows == 0 then return tell("Nothing on the board today") end
   local key, why = rex.ui.pick{ title = "Today", placeholder = "Filter", confirm = "New Thread", items = rows }
   if key == nil then return stop(why) end
-  start_from_place(ctx, t3p_json({ "resolve", key }, 120))
+  start_from_place(ctx, gad_json({ "resolve", key }, 120))
 end
 
 local function manage()
@@ -266,39 +266,39 @@ local function manage()
   what, why = rex.ui.pick{ title = "Manage", confirm = "Next", items = items }
   if what == nil then return stop(why) end
   if what == "note" then
-    local current = trim(t3p({ "note", key }))
+    local current = trim(gad({ "note", key }))
     local text
     text, why = rex.ui.input{ title = "Describe", value = current, placeholder = "What is this?", confirm = "Save" }
     if text == nil then return stop(why) end
-    if trim(text) == "" then t3p({ "note", key, "--clear" }) else t3p({ "note", key, "--", trim(text) }) end
+    if trim(text) == "" then gad({ "note", key, "--clear" }) else gad({ "note", key, "--", trim(text) }) end
   elseif what == "tag" then
     local text
     text, why = rex.ui.input{ title = "Tags", placeholder = "+work -old", confirm = "Save" }
     if text == nil then return stop(why) end
     local args = { "tag", key, "--" }
     for t in text:gmatch("%S+") do args[#args + 1] = t end
-    t3p(args)
+    gad(args)
   elseif what == "sev" then
     local n
     n, why = rex.ui.input{ title = "Severity", placeholder = "1, 2, 3…", confirm = "Save" }
     if n == nil then return stop(why) end
-    t3p({ "sev", key, trim(n) })
+    gad({ "sev", key, trim(n) })
   elseif what == "close" then
     local sure
     sure, why = rex.ui.pick{ title = "Close it?", confirm = "Choose", items = {
       { id = "keep", title = "Keep it open" },
       { id = "close", title = "Close it", subtitle = "Out of the picker. Nothing is deleted" } } }
     if sure ~= "close" then return stop(why) end
-    tell(trim(t3p({ "close", key })))
+    tell(trim(gad({ "close", key })))
   else
-    t3p({ what, key })
+    gad({ what, key })
   end
 end
 
 local function shell()
   local key, why = pick_place("Open Shell in")
   if key == nil then return stop(why) end
-  local places = t3p_json({ "ls", "--json" })
+  local places = gad_json({ "ls", "--json" })
   for _, p in ipairs(places) do
     if p.key == key then
       if p.owner then fail(p.name .. " is on " .. p.owner .. "; a shell there isn't supported yet") end
@@ -329,7 +329,7 @@ start_thread = function(ctx, dir, dirs)
   if ctx ~= nil and ctx.server ~= nil then
     fail("the session is on " .. ctx.server .. "; New Thread works on this machine for now")
   end
-  local topics = t3p_json({ "threads", "topics", "--current", (ctx and ctx.session_id) or "" }, 20)
+  local topics = gad_json({ "threads", "topics", "--current", (ctx and ctx.session_id) or "" }, 20)
   topics[#topics + 1] = { id = NEW_TOPIC, title = "New Topic…", subtitle = "A new Rex session", icon = "plus" }
   local topic, why = rex.ui.pick{ title = "New Thread", placeholder = "Topic", confirm = "Next", items = topics }
   if topic == nil then return stop(why) end
@@ -345,7 +345,7 @@ start_thread = function(ctx, dir, dirs)
     args[#args + 1] = "--session"; args[#args + 1] = topic
   end
   if dir == nil then
-    local places = t3p_json({ "threads", "places" }, 60)
+    local places = gad_json({ "threads", "places" }, 60)
     places[#places + 1] = { id = OTHER_FOLDER, title = "Other Folder…", subtitle = "Any folder on this machine", icon = "plus" }
     dir, why = rex.ui.pick{ title = "New Thread", placeholder = "Place", confirm = "Next", items = places }
     if dir == nil then return stop(why) end
@@ -356,12 +356,12 @@ start_thread = function(ctx, dir, dirs)
   end
   local agent
   agent, why = rex.ui.pick{ title = "New Thread", placeholder = "Agent", confirm = "Start",
-    items = t3p_json({ "threads", "agents" }, 10) }
+    items = gad_json({ "threads", "agents" }, 10) }
   if agent == nil then return stop(why) end
   args[#args + 1] = "--dir"; args[#args + 1] = dir
   args[#args + 1] = "--agent"; args[#args + 1] = agent
   for _, d in ipairs(dirs or {}) do args[#args + 1] = "--add-dir"; args[#args + 1] = d end
-  local r = t3p_json(args, 30)
+  local r = gad_json(args, 30)
   rex.client.queue("session.select", { session_id = r.session_id, window_id = r.window_id })
 end
 
@@ -387,8 +387,8 @@ end
 -- first, and shows the one picked. A thread on this server opens directly;
 -- one on another host goes through that host's server.
 local function go_to_thread(ctx)
-  local listing = t3p_json({ "threads", "--rows" }, 60)
-  for _, w in ipairs(listing.warnings or {}) do rex.log("warn", "t3p: " .. w) end
+  local listing = gad_json({ "threads", "--rows" }, 60)
+  for _, w in ipairs(listing.warnings or {}) do rex.log("warn", "gad: " .. w) end
   local rows = listing.rows or {}
   if #rows == 0 then return tell("No agent threads are running in Rex tabs") end
   local picked, why = rex.ui.pick{ title = "Go to Thread", placeholder = "Filter by title, topic or machine",
@@ -401,14 +401,14 @@ local function go_to_thread(ctx)
   end
   local label = caller_label(ctx)
   if label == nil then fail("Can't tell which Rex app asked, so can't show a thread on " .. t.host) end
-  t3p({ "threads", "go", "--host", t.host, "--client", label, "--session", t.session_id, "--window", t.window_id }, 30)
+  gad({ "threads", "go", "--host", t.host, "--client", label, "--session", t.session_id, "--window", t.window_id }, 30)
 end
 
 ---------------------------------------------------------------------------
 -- The manager
 ---------------------------------------------------------------------------
 
--- manager opens the manager page (t3p ui: places, threads, today, Tidy Up
+-- manager opens the manager page (gad ui: places, threads, today, Tidy Up
 -- and the config) in a pane beside the one you're in, starting its server
 -- if it isn't running. Threads it starts are shown in the app that asked.
 local function manager(ctx)
@@ -420,13 +420,13 @@ local function manager(ctx)
   if label then args[#args + 1] = "--app"; args[#args + 1] = label end
   if not (ctx and ctx.block_id) then
     args[#args + 1] = "--print"
-    return tell("The manager is at " .. trim(t3p(args, 30)))
+    return tell("The manager is at " .. trim(gad(args, 30)))
   end
-  local argv = { find_tools().t3p }
+  local argv = { find_tools().gad }
   for _, a in ipairs(args) do argv[#argv + 1] = a end
   local r, err = rex.exec(argv, { env = { REX_BLOCK = ctx.block_id }, timeout = 30 })
   if r == nil then fail(err) end
-  if not r.ok then fail(trim(r.stderr ~= "" and r.stderr or r.stdout):gsub("^t3p:%s*", "")) end
+  if not r.ok then fail(trim(r.stderr ~= "" and r.stderr or r.stdout):gsub("^gad:%s*", "")) end
 end
 
 ---------------------------------------------------------------------------
@@ -438,23 +438,23 @@ local function action(name, title, description, keywords, run, category)
     keywords = keywords, run = run }
 end
 
-action("t3p_new_rex_thread", "New Thread…", "An agent in a new tab of a topic's session, in a place's folder",
-  "t3p thread new agent claude codex opencode topic session tab project start", new_rex_thread, "Threads")
-action("t3p_go_thread", "Go to Thread…", "Agent threads in Rex tabs on every machine, newest first; jump to one",
-  "t3p thread threads agent claude codex go jump switch find topic session tab", go_to_thread, "Threads")
-action("t3p_today", "Today's Board…", "What's overdue, due soon, unfinished and active this week; pick one to start a thread",
-  "t3p today board due overdue unfinished week dashboard agenda", today, "Work")
-action("t3p_tidy", "Tidy Up Work…", "What's stale, unreachable or overdue, with a fix for each",
-  "t3p project case clean stale overdue unreachable", tidy, "Work")
-action("t3p_manage", "Manage Work…", "Describe, tag, park, close or reopen a project or case",
-  "t3p project case note describe tag park close reopen severity", manage, "Work")
-action("t3p_manager", "Open Manager…", "Places, threads, today, Tidy Up and the config, in a page beside this pane",
-  "t3p manager gui page dashboard places threads manage edit config kinds", manager, "Work")
-action("t3p_shell", "Open Shell in…", "A shell session in a project's or case's folder",
-  "t3p shell terminal session project case folder", shell, "Work")
+action("gad_new_rex_thread", "New Thread…", "An agent in a new tab of a topic's session, in a place's folder",
+  "gad thread new agent claude codex opencode topic session tab project start", new_rex_thread, "Threads")
+action("gad_go_thread", "Go to Thread…", "Agent threads in Rex tabs on every machine, newest first; jump to one",
+  "gad thread threads agent claude codex go jump switch find topic session tab", go_to_thread, "Threads")
+action("gad_today", "Today's Board…", "What's overdue, due soon, unfinished and active this week; pick one to start a thread",
+  "gad today board due overdue unfinished week dashboard agenda", today, "Work")
+action("gad_tidy", "Tidy Up Work…", "What's stale, unreachable or overdue, with a fix for each",
+  "gad project case clean stale overdue unreachable", tidy, "Work")
+action("gad_manage", "Manage Work…", "Describe, tag, park, close or reopen a project or case",
+  "gad project case note describe tag park close reopen severity", manage, "Work")
+action("gad_manager", "Open Manager…", "Places, threads, today, Tidy Up and the config, in a page beside this pane",
+  "gad manager gui page dashboard places threads manage edit config kinds", manager, "Work")
+action("gad_shell", "Open Shell in…", "A shell session in a project's or case's folder",
+  "gad shell terminal session project case folder", shell, "Work")
 
 -- A New <Kind>… action for each kind that's created from a template.
-local ok, kinds = pcall(t3p_json, { "kinds", "--json" }, 20)
+local ok, kinds = pcall(gad_json, { "kinds", "--json" }, 20)
 if ok and type(kinds) == "table" then
   for _, k in ipairs(kinds) do
     if k.create then
@@ -468,25 +468,25 @@ if ok and type(kinds) == "table" then
         id = mid .. "_" .. id
         on = " on " .. k.machine
       end
-      action("t3p_new_" .. id, "New " .. title .. on .. "…",
+      action("gad_new_" .. id, "New " .. title .. on .. "…",
         "Create a " .. k.name .. on .. " from its template and start a thread in it",
-        "t3p new create " .. k.name .. " " .. k.plural, new_of_kind(k), "Work")
+        "gad new create " .. k.name .. " " .. k.plural, new_of_kind(k), "Work")
     end
   end
 else
-  rex.log("warn", "t3p: can't run t3p (" .. tostring(kinds) .. "); install it to " .. find_tools().t3p)
+  rex.log("warn", "gad: can't run gad (" .. tostring(kinds) .. "); install it to " .. find_tools().gad)
 end
 
 local function bind_key(key)
   if bound_key ~= nil then pcall(rex.unbind, bound_key) end
   bound_key = nil
-  if key then rex.bind(key, "t3p_new_rex_thread"); bound_key = key end
+  if key then rex.bind(key, "gad_new_rex_thread"); bound_key = key end
 end
 
 local function bind_board_key(key)
   if bound_board_key ~= nil then pcall(rex.unbind, bound_board_key) end
   bound_board_key = nil
-  if key then rex.bind(key, "t3p_today"); bound_board_key = key end
+  if key then rex.bind(key, "gad_today"); bound_board_key = key end
 end
 
 function M.setup(opts)
@@ -500,7 +500,7 @@ end
 bind_key(config.key)
 bind_board_key(config.board_key)
 
-M._internal = { find_tools = find_tools, t3p = t3p, start_thread = start_thread, start_from_place = start_from_place,
+M._internal = { find_tools = find_tools, gad = gad, start_thread = start_thread, start_from_place = start_from_place,
   tidy = tidy, manage = manage, go_to_thread = go_to_thread, new_rex_thread = new_rex_thread, today = today, browse = browse, new_folder = new_folder, apply_fix = apply_fix,
   reset = function() tools = nil end }
 

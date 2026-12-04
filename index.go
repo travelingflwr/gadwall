@@ -1,6 +1,6 @@
 package main
 
-// The index: every place of every kind, with what t3p remembers about it,
+// The index: every place of every kind, with what gad remembers about it,
 // its git state, and when an agent last worked there (from Atuin's threads).
 // A place is a folder of some kind.
 
@@ -38,7 +38,7 @@ type Place struct {
 	Last    *time.Time `json:"last,omitempty"`   // the latest of an agent thread and the last commit
 	Due     *time.Time `json:"due,omitempty"`
 	Overdue bool       `json:"overdue,omitempty"`
-	Owner   string     `json:"owner,omitempty"`   // the machine whose t3p owns it, when not this one
+	Owner   string     `json:"owner,omitempty"`   // the machine whose gad owns it, when not this one
 	Offline bool       `json:"offline,omitempty"` // that machine couldn't be reached: its last list
 	Meta
 
@@ -73,7 +73,7 @@ func placeKey(h Host, p string) string {
 }
 
 // buildIndex lists every place. local leaves the other machines out, which
-// is how another t3p asks this one for its own.
+// is how another gad asks this one for its own.
 func buildIndex(cfg *Config, store *Store, details, local bool) *Index {
 	ix := &Index{cfg: cfg, store: store, now: time.Now(),
 		exports: map[string]*Export{}, MachineErrs: map[string]error{}}
@@ -105,7 +105,7 @@ func buildIndex(cfg *Config, store *Store, details, local bool) *Index {
 		}
 	}
 
-	// 1b. Each other machine's places, from its own t3p, asked in parallel.
+	// 1b. Each other machine's places, from its own gad, asked in parallel.
 	if !local {
 		type got struct {
 			m       *Machine
@@ -138,8 +138,8 @@ func buildIndex(cfg *Config, store *Store, details, local bool) *Index {
 		}
 	}
 
-	// 2. What t3p remembers, and what follows from it. Another machine's
-	// places come worked out by its own t3p.
+	// 2. What gad remembers, and what follows from it. Another machine's
+	// places come worked out by its own gad.
 	for _, p := range ix.Places {
 		if p.owner != nil {
 			continue

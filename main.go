@@ -1,7 +1,7 @@
-// t3p keeps track of your work: the projects, cases or whatever kinds of
+// Gadwall (the gad command) keeps track of your work: the projects, cases or whatever kinds of
 // work you define, what each one is and what state it's in, and the agent
 // threads (Claude Code, Codex, OpenCode) running on it in Rex tabs. Rex's
-// palette (t3p.lua) is its main face; everything it shows comes from here,
+// palette (gadwall.lua) is its main face; everything it shows comes from here,
 // as JSON.
 package main
 
@@ -19,35 +19,35 @@ import (
 
 const version = "0.1.0"
 
-const usage = `t3p: your work, by kind, and the agent threads on it.
+const usage = `gad (Gadwall): your work, by kind, and the agent threads on it.
 
-  t3p ls [--kind K] [--all] [--json]     everything, most pressing first
-  t3p rows [--kind K] [--all]            the same, as Rex palette rows
-  t3p kinds [--json]                     the kinds of work this machine has
-  t3p resolve [--kind K] <place|folder>  where a thread in it works: its folder and tracked ones
-  t3p new <kind> <name> [--sev N] [--machine M]  create one from the kind's template
-  t3p note <place> [text…] [--clear]     a one-line note: what is this?
-  t3p tag <place> +tag -tag …
-  t3p park | open | close <place>        close: out of the picker. Nothing is ever deleted
-  t3p sev <place> <N>                    a severity, for kinds with a cadence
-  t3p updated <place>                    you just sent an update: the next one is due from now
-  t3p check [--json] [--reach]           what needs tidying up (--reach also checks shares)
-  t3p board [--json]                     today: overdue, due soon, unfinished, active this week
-  t3p ignore <place> <check>             don't raise that check for it again
-  t3p browse [--kind K] [dir]            folders, for the palette's folder browser
-  t3p mkdir [--kind K] [--git] <dir> <name>  a new folder in dir (--git: a repository)
-  t3p threads [--json|--rows]            agent threads in Rex tabs, on every host, newest first
-  t3p threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode] [--add-dir D]…
+  gad ls [--kind K] [--all] [--json]     everything, most pressing first
+  gad rows [--kind K] [--all]            the same, as Rex palette rows
+  gad kinds [--json]                     the kinds of work this machine has
+  gad resolve [--kind K] <place|folder>  where a thread in it works: its folder and tracked ones
+  gad new <kind> <name> [--sev N] [--machine M]  create one from the kind's template
+  gad note <place> [text…] [--clear]     a one-line note: what is this?
+  gad tag <place> +tag -tag …
+  gad park | open | close <place>        close: out of the picker. Nothing is ever deleted
+  gad sev <place> <N>                    a severity, for kinds with a cadence
+  gad updated <place>                    you just sent an update: the next one is due from now
+  gad check [--json] [--reach]           what needs tidying up (--reach also checks shares)
+  gad board [--json]                     today: overdue, due soon, unfinished, active this week
+  gad ignore <place> <check>             don't raise that check for it again
+  gad browse [--kind K] [dir]            folders, for the palette's folder browser
+  gad mkdir [--kind K] [--git] <dir> <name>  a new folder in dir (--git: a repository)
+  gad threads [--json|--rows]            agent threads in Rex tabs, on every host, newest first
+  gad threads new --dir DIR (--session ID | --topic NAME) [--agent claude|codex|opencode] [--add-dir D]…
                                          a tab in that topic's session, running the agent there
-  t3p threads topics [--current S] | places | agents   New Thread's choices, as palette rows
-  t3p threads go --client APP --session S [--window W] [--host H]   show one in a Rex app
-  t3p ui [--below] [--app APP]           the manager: everything above in a page, in a pane beside this one
-  t3p serve [--addr HOST:PORT]           the manager's server (127.0.0.1:7357); t3p ui starts it
-  t3p config [init]                      where the config is; init writes an example
-  t3p doctor                             check the setup, and each machine's
-  t3p export                             this machine's own places, for another t3p
+  gad threads topics [--current S] | places | agents   New Thread's choices, as palette rows
+  gad threads go --client APP --session S [--window W] [--host H]   show one in a Rex app
+  gad ui [--below] [--app APP]           the manager: everything above in a page, in a pane beside this one
+  gad serve [--addr HOST:PORT]           the manager's server (127.0.0.1:7357); gad ui starts it
+  gad config [init]                      where the config is; init writes an example
+  gad doctor                             check the setup, and each machine's
+  gad export                             this machine's own places, for another gad
 
-Other machines ([[machine]] in the config) run their own t3p, which owns
+Other machines ([[machine]] in the config) run their own gad, which owns
 their places; changes to them are made there. --local leaves them out.
 
 A <place> is a name, a path, or a key from ls --json.
@@ -55,7 +55,7 @@ A <place> is a name, a path, or a key from ls --json.
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "t3p:", err)
+		fmt.Fprintln(os.Stderr, "gad:", err)
 		os.Exit(1)
 	}
 }
@@ -101,7 +101,7 @@ func (a args) has(name string) bool { return a.flags[name] != "" && a.flags[name
 type env struct {
 	cfg   *Config
 	store *Store
-	local bool // --local: this machine's places only, for another t3p
+	local bool // --local: this machine's places only, for another gad
 }
 
 func setup() (*env, error) {
@@ -123,7 +123,7 @@ func (ix *Index) one(q string) (*Place, error) {
 	found := ix.find(q)
 	switch len(found) {
 	case 0:
-		return nil, fmt.Errorf("no place called %q (t3p ls lists them)", q)
+		return nil, fmt.Errorf("no place called %q (gad ls lists them)", q)
 	case 1:
 		return found[0], nil
 	}
@@ -147,7 +147,7 @@ func run(argv []string) error {
 	}
 	cmd, rest := argv[0], argv[1:]
 	if cmd == "version" || cmd == "--version" {
-		fmt.Println("t3p", version)
+		fmt.Println("gad", version)
 		return nil
 	}
 	if cmd == "config" {
@@ -171,7 +171,7 @@ func run(argv []string) error {
 
 	need := func(n int, what string) error {
 		if len(a.pos) < n {
-			return fmt.Errorf("usage: t3p %s %s", cmd, what)
+			return fmt.Errorf("usage: gad %s %s", cmd, what)
 		}
 		return nil
 	}
@@ -185,7 +185,7 @@ func run(argv []string) error {
 		if err != nil {
 			return err
 		}
-		if p.owner != nil { // another machine's: its t3p makes the change
+		if p.owner != nil { // another machine's: its gad makes the change
 			fwd := []string{cmd, "\x00key"}
 			if a.has("clear") {
 				fwd = append(fwd, "--clear")
@@ -241,7 +241,7 @@ func run(argv []string) error {
 		return nil
 
 	case "export":
-		// This machine's own places, for another machine's t3p.
+		// This machine's own places, for another machine's gad.
 		e.local = true
 		ix := e.index(true)
 		return printJSON(Export{Machine: localMachineName(), Home: localHost{}.Home(), Version: version,
@@ -294,7 +294,7 @@ func run(argv []string) error {
 				return fmt.Errorf("--sev is a number")
 			}
 		}
-		if name := a.flags["machine"]; name != "" { // made there, by its t3p
+		if name := a.flags["machine"]; name != "" { // made there, by its gad
 			m := e.cfg.machine(name)
 			if m == nil {
 				return fmt.Errorf("no machine called %q in %s", name, configPath())
@@ -455,7 +455,7 @@ func run(argv []string) error {
 	case "doctor":
 		return doctor(e)
 	}
-	return fmt.Errorf("no command %q (t3p help lists them)", cmd)
+	return fmt.Errorf("no command %q (gad help lists them)", cmd)
 }
 
 func without(list []string, s string) []string {
@@ -574,7 +574,7 @@ func rows(ix *Index, places []*Place) []Row {
 
 func printTable(ix *Index, places []*Place) {
 	for name, err := range ix.MachineErrs {
-		fmt.Fprintf(os.Stderr, "t3p: %s: showing its last list (%v)\n", name, err)
+		fmt.Fprintf(os.Stderr, "gad: %s: showing its last list (%v)\n", name, err)
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "NAME\tFACTS\tWHAT IT IS")
@@ -612,7 +612,7 @@ func configCmd(rest []string) error {
 	if cfg.Found {
 		fmt.Println(path)
 	} else {
-		fmt.Println(path, "(none yet: one kind, project, in ~/Projects; t3p config init writes an example)")
+		fmt.Println(path, "(none yet: one kind, project, in ~/Projects; gad config init writes an example)")
 	}
 	return nil
 }
@@ -715,10 +715,10 @@ func doctor(e *env) error {
 		say(true, "config: none, so one kind (project, in ~/Projects)", "")
 	}
 	rex := rexBin()
-	say(rex != "", "rex: "+orDefault(rex, "not found"), "Install Rex, or set T3P_REX. New Thread and Go to Thread need it.")
+	say(rex != "", "rex: "+orDefault(rex, "not found"), "Install Rex, or set GAD_REX. New Thread and Go to Thread need it.")
 	atuin := atuinBin()
 	say(atuin != "", "atuin: "+orDefault(atuin, "not found"),
-		"Install Atuin 18.24 or later with Threads on, or set T3P_ATUIN. Without it threads have no titles and places no last activity.")
+		"Install Atuin 18.24 or later with Threads on, or set GAD_ATUIN. Without it threads have no titles and places no last activity.")
 	for _, k := range e.cfg.Kinds {
 		for _, r := range k.Roots {
 			full := k.host.Expand(r)
@@ -733,7 +733,7 @@ func doctor(e *env) error {
 	for _, m := range e.cfg.Machines {
 		out, err := m.run(30*time.Second, "version")
 		say(err == nil, fmt.Sprintf("machine %s: %s", m.Name, orDefault(strings.TrimSpace(out), fmt.Sprint(err))),
-			"t3p must be on "+m.Name+" (at "+orDefault(m.T3P, "~/.local/bin/t3p")+"), and `ssh "+orDefault(m.SSH, m.Name)+"` must work without a password.")
+			"gad must be on "+m.Name+" (at "+orDefault(m.Gad, "~/.local/bin/gad")+"), and `ssh "+orDefault(m.SSH, m.Name)+"` must work without a password.")
 		if err == nil {
 			rep, derr := m.run(60*time.Second, "doctor")
 			for _, line := range strings.Split(strings.TrimSpace(rep), "\n") {

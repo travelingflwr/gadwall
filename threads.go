@@ -54,11 +54,11 @@ func rexBin() string {
 		"~/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex",
 		"/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex",
 		"/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
-	return findTool("T3P_REX", "rex", candidates)
+	return findTool("GAD_REX", "rex", candidates)
 }
 
 func atuinBin() string {
-	return findTool("T3P_ATUIN", "atuin", []string{filepath.Join(homeDir(), ".atuin", "bin", "atuin")})
+	return findTool("GAD_ATUIN", "atuin", []string{filepath.Join(homeDir(), ".atuin", "bin", "atuin")})
 }
 
 // rexJSON runs rex against a host ("" for this machine's server) and decodes
@@ -382,7 +382,7 @@ func threadRows(threads []*Thread) []Row {
 // and each server's client list name it, such as "iPad").
 func goTo(host, client, session, window string) error {
 	if client == "" || session == "" {
-		return fmt.Errorf("usage: t3p threads go --client <app> --session <id> [--window <id>] [--host <host>]")
+		return fmt.Errorf("usage: gad threads go --client <app> --session <id> [--window <id>] [--host <host>]")
 	}
 	argv := []string{rexBin()}
 	if host != "" {
@@ -423,7 +423,7 @@ func threadsCmd(rest []string) error {
 	}
 	w.Flush()
 	for _, s := range warnings {
-		fmt.Fprintln(os.Stderr, "t3p:", s)
+		fmt.Fprintln(os.Stderr, "gad:", s)
 	}
 	return nil
 }

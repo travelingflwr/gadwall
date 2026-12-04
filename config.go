@@ -26,7 +26,7 @@ type Kind struct {
 	Roots  []string `toml:"roots"`  // folders whose children are this kind
 	Detect string   `toml:"detect"` // "git" (a repository, the default) or "any" folder
 	Match  string   `toml:"match"`  // a regexp a folder's name must match
-	// Creating one: `t3p new <kind> <name>` copies Template into the first root.
+	// Creating one: `gad new <kind> <name>` copies Template into the first root.
 	Create   bool   `toml:"create"`
 	Template string `toml:"template"`
 	// Folders outside the place a thread in it also works in, given to the
@@ -46,8 +46,8 @@ type Kind struct {
 type Config struct {
 	StaleAfter string     `toml:"stale_after"` // default 90d
 	Kinds      []*Kind    `toml:"kind"`
-	Machines   []*Machine `toml:"machine"` // other machines whose t3p owns their places
-	// Rex hosts (labels from `rex hosts`) whose tabs `t3p threads` looks at,
+	Machines   []*Machine `toml:"machine"` // other machines whose gad owns their places
+	// Rex hosts (labels from `rex hosts`) whose tabs `gad threads` looks at,
 	// besides this machine's server. Unset: every host Rex lists.
 	RexHosts []string `toml:"rex_hosts"`
 
@@ -58,34 +58,34 @@ type Config struct {
 
 // configDir is where config.toml lives.
 func configDir() string {
-	if d := os.Getenv("T3P_CONFIG_DIR"); d != "" {
+	if d := os.Getenv("GAD_CONFIG_DIR"); d != "" {
 		return d
 	}
 	if runtime.GOOS == "windows" {
 		if d := os.Getenv("APPDATA"); d != "" {
-			return filepath.Join(d, "t3p")
+			return filepath.Join(d, "gadwall")
 		}
 	}
 	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
-		return filepath.Join(d, "t3p")
+		return filepath.Join(d, "gadwall")
 	}
-	return filepath.Join(homeDir(), ".config", "t3p")
+	return filepath.Join(homeDir(), ".config", "gadwall")
 }
 
-// stateDir is where t3p keeps what it learns: notes, statuses, due dates.
+// stateDir is where gad keeps what it learns: notes, statuses, due dates.
 func stateDir() string {
-	if d := os.Getenv("T3P_STATE_DIR"); d != "" {
+	if d := os.Getenv("GAD_STATE_DIR"); d != "" {
 		return d
 	}
 	if runtime.GOOS == "windows" {
 		if d := os.Getenv("LOCALAPPDATA"); d != "" {
-			return filepath.Join(d, "t3p")
+			return filepath.Join(d, "gadwall")
 		}
 	}
 	if d := os.Getenv("XDG_STATE_HOME"); d != "" {
-		return filepath.Join(d, "t3p")
+		return filepath.Join(d, "gadwall")
 	}
-	return filepath.Join(homeDir(), ".local", "state", "t3p")
+	return filepath.Join(homeDir(), ".local", "state", "gadwall")
 }
 
 func homeDir() string {
@@ -215,8 +215,8 @@ func orDefault(s, d string) string {
 	return s
 }
 
-// exampleConfig is what `t3p config init` writes.
-const exampleConfig = `# t3p: the kinds of work on this machine. Each [[kind]] is a work product,
+// exampleConfig is what `gad config init` writes.
+const exampleConfig = `# gad: the kinds of work on this machine. Each [[kind]] is a work product,
 # named however you like. Folders directly inside a kind's roots are that kind.
 
 stale_after = "90d"   # no thread or commit for this long: Tidy Up asks about it
@@ -226,13 +226,13 @@ name  = "project"
 roots = ["~/Projects"]
 detect = "git"        # git: only repositories. any: every folder.
 
-# Other machines, each running its own t3p. Their places are
+# Other machines, each running its own gad. Their places are
 # listed here and changed there; nothing is copied between machines.
 #
 # [[machine]]
 # name = "buildbox"        # what to call it
 # ssh  = "buildbox"        # the ssh destination; default name
-# t3p  = "~/.local/bin/t3p"
+# gad  = "~/.local/bin/gad"
 
 # A kind you create from a template, with due dates by severity, that also
 # works in a share outside its folder. Uncomment and adjust.

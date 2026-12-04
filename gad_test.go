@@ -27,10 +27,10 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{t: t, home: t.TempDir(), fake: t.TempDir()}
 	t.Setenv("HOME", w.home)
-	t.Setenv("T3P_CONFIG_DIR", filepath.Join(w.home, ".config", "t3p"))
-	t.Setenv("T3P_STATE_DIR", filepath.Join(w.home, ".local", "state", "t3p"))
+	t.Setenv("GAD_CONFIG_DIR", filepath.Join(w.home, ".config", "gadwall"))
+	t.Setenv("GAD_STATE_DIR", filepath.Join(w.home, ".local", "state", "gadwall"))
 	w.script("atuin", `[ "$1 $2" = "threads list" ] && cat "`+w.fake+`/threads.ndjson" 2>/dev/null`)
-	t.Setenv("T3P_ATUIN", filepath.Join(w.fake, "atuin"))
+	t.Setenv("GAD_ATUIN", filepath.Join(w.fake, "atuin"))
 	return w
 }
 
@@ -68,8 +68,8 @@ func (w *world) dir(rel string, git bool) string {
 }
 
 func (w *world) config(toml string) {
-	os.MkdirAll(filepath.Join(w.home, ".config", "t3p"), 0o755)
-	os.WriteFile(filepath.Join(w.home, ".config", "t3p", "config.toml"), []byte(toml), 0o644)
+	os.MkdirAll(filepath.Join(w.home, ".config", "gadwall"), 0o755)
+	os.WriteFile(filepath.Join(w.home, ".config", "gadwall", "config.toml"), []byte(toml), 0o644)
 }
 
 func (w *world) index() (*env, *Index) {
@@ -169,7 +169,7 @@ func TestWSLHost(t *testing.T) {
 	}
 	// A program runs with its arguments as arguments, never in the script.
 	argv := h.argv("t3", "project", "add", "/home/amy/it's here")
-	if strings.Join(argv[:8], " ") != `wsl.exe -d Ubuntu -- bash -lc exec "$@" t3p` || argv[len(argv)-1] != "/home/amy/it's here" {
+	if strings.Join(argv[:8], " ") != `wsl.exe -d Ubuntu -- bash -lc exec "$@" gad` || argv[len(argv)-1] != "/home/amy/it's here" {
 		t.Fatalf("run argv: %q", argv)
 	}
 	if got := h.Display("/home/amy/Cases/app"); got != `\\wsl.localhost\Ubuntu\home\amy\Cases\app` {
@@ -431,7 +431,7 @@ func TestGitOnlyForARepositorysTopFolder(t *testing.T) {
 
 // ---- other machines ------------------------------------------------------
 
-// farbox is a stand-in for another machine's t3p over ssh: export prints
+// farbox is a stand-in for another machine's gad over ssh: export prints
 // its places; anything else is logged and answered from replies.
 type farbox struct {
 	calls   [][]string
@@ -548,11 +548,11 @@ func TestAMachineThatCantBeReachedShowsItsLastList(t *testing.T) {
 
 func TestRemoteCommandQuoting(t *testing.T) {
 	m := &Machine{Name: "x"}
-	if got := m.command("note", "k", "it's $HOME `x`"); got != `"$HOME"/'.local/bin/t3p' 'note' 'k' 'it'\''s $HOME `+"`x`"+`'` {
+	if got := m.command("note", "k", "it's $HOME `x`"); got != `"$HOME"/'.local/bin/gad' 'note' 'k' 'it'\''s $HOME `+"`x`"+`'` {
 		t.Fatalf("%s", got)
 	}
-	m.T3P = "/opt/t3p"
-	if got := m.command("ls"); got != `'/opt/t3p' 'ls'` {
+	m.Gad = "/opt/gad"
+	if got := m.command("ls"); got != `'/opt/gad' 'ls'` {
 		t.Fatalf("%s", got)
 	}
 	ex := &Export{Home: "/home/u"}
