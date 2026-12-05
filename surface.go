@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -36,6 +35,9 @@ type SurfaceConfig struct {
 	// is in the knowledge folder (gad surface kb), so a smaller model can
 	// take over once its picks match.
 	Model string `toml:"model"`
+	// A model to shadow the Rex picker (see SurfaceTopic.ShadowModel). It
+	// isn't a default for other topics; give those their own.
+	ShadowModel string `toml:"shadow_model"`
 }
 
 // A topic Claude looks into on a schedule and picks from, guided by its
@@ -45,7 +47,10 @@ type SurfaceTopic struct {
 	Key   string `toml:"key"`   // its folder and source name; default from name
 	Every string `toml:"every"` // default 12h
 	Model string `toml:"model"` // default the [surface] model, then sonnet
-	Look  string `toml:"look"`  // web (search the web, the default) or rex (the Rex community server)
+	// A second model that runs the same look after each one and is only
+	// written down (shadow.jsonl), to see if it could take over.
+	ShadowModel string `toml:"shadow_model"`
+	Look        string `toml:"look"` // web (search the web, the default) or rex (the Rex community server)
 }
 
 var nonWord = regexp.MustCompile(`[^a-z0-9]+`)
@@ -54,7 +59,7 @@ var nonWord = regexp.MustCompile(`[^a-z0-9]+`)
 func (sc SurfaceConfig) topics() []SurfaceTopic {
 	var out []SurfaceTopic
 	if sc.Rex {
-		out = append(out, SurfaceTopic{Name: "Rex", Key: "rex", Every: orDefault(sc.RexEvery, "3h"), Look: "rex"})
+		out = append(out, SurfaceTopic{Name: "Rex", Key: "rex", Every: orDefault(sc.RexEvery, "3h"), Look: "rex", ShadowModel: sc.ShadowModel})
 	}
 	for _, t := range sc.Topics {
 		if strings.TrimSpace(t.Name) == "" {
@@ -909,9 +914,10 @@ func picks(ctx context.Context, sf *surfacer, t SurfaceTopic, prev *sourceState)
 	if !prev.Checked.IsZero() {
 		since = "The last look was " + prev.Checked.Format(time.RFC3339) + "."
 	}
-	extra := ""
+	extra, versions := "", ""
 	if t.Look == "rex" {
-		extra = "The Rex versions she runs right now (judge every release against these: a change in a version she already has isn't news, and her setup working on it is the proof):\n" + rexVersions(sf.cfg) + "\n\n"
+		versions = rexVersions(sf.cfg)
+		extra = "The Rex versions she runs right now (judge every release against these: a change in a version she already has isn't news, and her setup working on it is the proof):\n" + versions + "\n\n"
 	}
 	prompt := fmt.Sprintf(`Today is %s. %s
 
@@ -925,60 +931,17 @@ Her latest reactions to %s cards (useful; less = less of this; not = not this):
 %s
 `, time.Now().Format("Monday 2006-01-02"), since, extra, kb, prevJSON, t.Name, reactJSON)
 
-	model := t.Model
-	// Only the tools the look needs: the Rex community server, or web search
-	// and fetch. Nothing that runs commands or touches files.
-	mcp, tools, allowed := `{"mcpServers":{}}`, "WebSearch,WebFetch", "WebSearch,WebFetch"
-	if t.Look == "rex" {
-		mcp = `{"mcpServers":{"superlogical":{"type":"http","url":"https://www.superlogical.com/rex/community-mcp"}}}`
-		tools, allowed = "", "mcp__superlogical"
-	}
-	cmd := exec.CommandContext(ctx, "claude", "-p", "--model", model, "--tools", tools,
-		"--strict-mcp-config", "--mcp-config", mcp, "--allowedTools", allowed,
-		"--no-session-persistence", "--output-format", "json", "--json-schema", rexSchema,
-		"--max-budget-usd", "1")
-	cmd.Dir = surfaceDir()
-	os.MkdirAll(cmd.Dir, 0o755)
-	cmd.Stdin = strings.NewReader(prompt)
-	out, err := cmd.Output()
+	run, err := runClaude(ctx, t.Model, t.Look, prompt)
 	if err != nil {
-		msg := err.Error()
-		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
-			msg = strings.TrimSpace(string(ee.Stderr))
-		} else if len(out) > 0 {
-			msg += ": " + string(out)
-		}
-		if ctx.Err() != nil {
-			msg = "Claude took too long"
-		}
-		return nil, "", fmt.Errorf("claude: %s", msg)
+		return nil, "", err
 	}
-	var res struct {
-		Result     string          `json:"result"`
-		Structured json.RawMessage `json:"structured_output"`
-		IsError    bool            `json:"is_error"`
-		Cost       float64         `json:"total_cost_usd"`
+	picked := run.Picked
+	logRun(t.Key, t.Model, run.Cost, len(picked.Cards), picked.Note, false)
+	if t.ShadowModel != "" {
+		// The shadow gets the same prompt and tools, on its own clock; what it
+		// picks is only written down for comparing, never shown.
+		go shadowRun(t, prompt, versions, run)
 	}
-	if err := json.Unmarshal(out, &res); err != nil {
-		return nil, "", fmt.Errorf("claude's answer wasn't JSON")
-	}
-	if res.IsError {
-		return nil, "", fmt.Errorf("claude: %s", res.Result)
-	}
-	var picked struct {
-		Cards []struct {
-			Key, Title, Body, Why, Link, Level, Date string
-		} `json:"cards"`
-		Note string `json:"note"`
-	}
-	raw := []byte(res.Structured)
-	if len(raw) == 0 || string(raw) == "null" {
-		raw = []byte(res.Result)
-	}
-	if err := json.Unmarshal(raw, &picked); err != nil {
-		return nil, "", fmt.Errorf("claude's picks didn't parse: %v", err)
-	}
-	logRun(t.Key, model, res.Cost, len(picked.Cards), picked.Note)
 	var cards []Card
 	for _, p := range picked.Cards {
 		if p.Key == "" || p.Title == "" {
@@ -1033,13 +996,17 @@ func rexVersions(cfg *Config) string {
 }
 
 // logRun keeps a line per agent run: what it cost and what it said.
-func logRun(source, model string, cost float64, n int, note string) {
+func logRun(source, model string, cost float64, n int, note string, shadow bool) {
 	f, err := os.OpenFile(filepath.Join(surfaceDir(), "runs.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return
 	}
 	defer f.Close()
-	b, _ := json.Marshal(map[string]any{"at": time.Now(), "source": source, "model": model, "cost_usd": cost, "cards": n, "note": note})
+	line := map[string]any{"at": time.Now(), "source": source, "model": model, "cost_usd": cost, "cards": n, "note": note}
+	if shadow {
+		line["shadow"] = true
+	}
+	b, _ := json.Marshal(line)
 	f.Write(append(b, '\n'))
 }
 

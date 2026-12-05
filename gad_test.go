@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -805,5 +806,94 @@ func TestSurfaceTopics(t *testing.T) {
 	}
 	if !strings.Contains(kbDefaults(ts[1])["about.md"], "FIPS 203") || !strings.Contains(kbDefaults(ts[2])["SKILL.md"], "Sports cars") {
 		t.Error("topic defaults")
+	}
+}
+
+// The shadow model runs the same prompt; its picks go only to shadow.jsonl,
+// and its failing never touches the main run.
+func TestSurfaceShadow(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GAD_STATE_DIR", dir)
+	t.Setenv("GAD_CONFIG_DIR", dir)
+	fake := filepath.Join(dir, "claude")
+	os.WriteFile(fake, []byte(`#!/bin/sh
+cat > "$PWD/prompt-$3.txt"
+[ "$3" = broken ] && { echo boom >&2; exit 1; }
+echo '{"type":"system","subtype":"init"}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"see https://example.com/'$3'"}]}}'
+echo '{"type":"result","is_error":false,"total_cost_usd":0.05,"structured_output":{"cards":[{"key":"k-'$3'","title":"T","body":"B","why":"W","link":"https://example.com/'$3'","level":"notice"}],"note":"looked '$3'"}}'
+`), 0o755)
+	old := claudeBin
+	claudeBin = fake
+	defer func() { claudeBin = old }()
+
+	cfg := &Config{Surface: SurfaceConfig{Rex: true, ShadowModel: "haiku",
+		Topics: []SurfaceTopic{{Name: "Sports cars"}}}}
+	ts := cfg.Surface.topics()
+	if ts[0].ShadowModel != "haiku" || ts[1].ShadowModel != "" {
+		t.Fatalf("only Rex should be shadowed: %+v", ts)
+	}
+	sf := newSurfacer(cfg)
+	topic := ts[1]
+	topic.ShadowModel = "haiku"
+	waitShadow := func(n int) []shadowPair {
+		var pairs []shadowPair
+		for i := 0; i < 100; i++ {
+			b, _ := os.ReadFile(filepath.Join(surfaceDir(), "shadow.jsonl"))
+			pairs = nil
+			for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+				var p shadowPair
+				if json.Unmarshal([]byte(l), &p) == nil {
+					pairs = append(pairs, p)
+				}
+			}
+			if len(pairs) >= n {
+				return pairs
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("no shadow pair after waiting; have %d", len(pairs))
+		return nil
+	}
+	cards, note, err := picks(context.Background(), sf, topic, &sourceState{})
+	if err != nil || len(cards) != 1 || cards[0].ID != "sports-cars:k-sonnet" || note != "looked sonnet" {
+		t.Fatalf("main run: %v %q %+v", err, note, cards)
+	}
+	p := waitShadow(1)[0]
+	if p.Main.Model != "sonnet" || p.Shadow.Model != "haiku" || p.Shadow.Cards[0].Key != "k-haiku" ||
+		p.Main.CostUSD != 0.05 || p.Shadow.Note != "looked haiku" || len(p.PromptSHA256) != 64 {
+		t.Errorf("pair %+v", p)
+	}
+	a, _ := os.ReadFile(filepath.Join(surfaceDir(), "prompt-sonnet.txt"))
+	b, _ := os.ReadFile(filepath.Join(surfaceDir(), "prompt-haiku.txt"))
+	if len(a) == 0 || string(a) != string(b) {
+		t.Error("the shadow should get the very same prompt")
+	}
+	var tools map[string][]toolResult
+	tb, _ := os.ReadFile(p.ToolsPath)
+	if json.Unmarshal(tb, &tools) != nil || len(tools["shadow"]) != 1 ||
+		!strings.Contains(string(tools["shadow"][0].Content), "https://example.com/haiku") {
+		t.Errorf("tool results %s", tb)
+	}
+	runs, _ := os.ReadFile(filepath.Join(surfaceDir(), "runs.jsonl"))
+	if strings.Count(string(runs), `"shadow":true`) != 1 || strings.Count(string(runs), "\n") != 2 {
+		t.Errorf("runs.jsonl %s", runs)
+	}
+
+	// A broken shadow is written down as an error; the main run is unaffected.
+	topic.ShadowModel = "broken"
+	cards, _, err = picks(context.Background(), sf, topic, &sourceState{})
+	if err != nil || len(cards) != 1 {
+		t.Fatalf("main run with a broken shadow: %v", err)
+	}
+	if p := waitShadow(2)[1]; p.Shadow.Err == "" || len(p.Main.Cards) != 1 {
+		t.Errorf("broken pair %+v", p)
+	}
+	for _, s := range sf.f.Sources {
+		for _, c := range s.Cards {
+			if strings.Contains(c.ID, "haiku") {
+				t.Error("a shadow card reached the page")
+			}
+		}
 	}
 }
