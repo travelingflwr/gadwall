@@ -961,10 +961,20 @@ Her latest reactions to %s cards (useful; less = less of this; not = not this):
 		if !strings.HasPrefix(link, "https://") {
 			link = ""
 		}
-		cards = append(cards, Card{ID: t.Key + ":" + p.Key, Title: p.Title, Body: p.Body, Why: p.Why,
+		cards = append(cards, Card{ID: t.Key + ":" + pickKey(t.Key, p.Key), Title: p.Title, Body: p.Body, Why: p.Why,
 			Link: link, Level: level, At: at, Picked: true})
 	}
 	return cards, picked.Note, nil
+}
+
+// pickKey is the model's key for an item without the topic prefix it
+// sometimes copies from last time's card IDs, so "rex:rex:x" stays "x".
+func pickKey(topic, key string) string {
+	key = strings.TrimSpace(key)
+	for strings.HasPrefix(key, topic+":") {
+		key = strings.TrimPrefix(key, topic+":")
+	}
+	return key
 }
 
 // rexVersions lists the Rex server version on this machine and each host

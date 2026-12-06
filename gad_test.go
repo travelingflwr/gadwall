@@ -827,6 +827,9 @@ echo '{"type":"result","is_error":false,"total_cost_usd":0.05,"structured_output
 	claudeBin = fake
 	defer func() { claudeBin = old }()
 
+	if k := pickKey("rex", "rex:rex:ios/1.0.1"); k != "ios/1.0.1" {
+		t.Errorf("pickKey %q", k)
+	}
 	cfg := &Config{Surface: SurfaceConfig{Rex: true, ShadowModel: "haiku",
 		Topics: []SurfaceTopic{{Name: "Sports cars"}}}}
 	ts := cfg.Surface.topics()
