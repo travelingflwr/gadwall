@@ -1,0 +1,39 @@
+name: Gadwall
+options:
+  bundleIdPrefix: com.travelingflwr
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+packages:
+  NodKit:
+    # Shared with Nod for iPhone: the agentpad model, client and card views.
+    path: ../../rex-screen/NodKit
+settings:
+  base:
+    DEVELOPMENT_TEAM: 44HWXBDY5Z
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    ENABLE_HARDENED_RUNTIME: YES
+targets:
+  Gadwall:
+    type: application
+    platform: macOS
+    sources:
+      - path: Gadwall
+    dependencies:
+      - package: NodKit
+    info:
+      path: Gadwall/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Gadwall
+        LSApplicationCategoryType: public.app-category.developer-tools
+        NSHumanReadableCopyright: "MIT License"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.travelingflwr.gadwall
+        CODE_SIGN_STYLE: Automatic
+        # Not sandboxed: it reads agentpad's local token and runs rex, gad and launchctl.
+        ENABLE_APP_SANDBOX: NO
+        GENERATE_INFOPLIST_FILE: NO
