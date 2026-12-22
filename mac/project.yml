@@ -28,6 +28,7 @@ targets:
       path: Gadwall/Resources/Info.plist
       properties:
         CFBundleDisplayName: Gadwall
+        CFBundleIconFile: AppIcon # ../scripts/make-icon.swift draws it from ../assets/icon.svg
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: "MIT License"
     settings:

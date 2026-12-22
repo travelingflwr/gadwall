@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon.svg" alt="Gadwall's icon: a duck drawn in one line of soft colors, with a diamond for an eye" width="140"></p>
+
 # Gadwall
 
 Your work, by kind, and the agent threads working on it, in [Rex](https://www.superlogical.com/rex). The command is `gad`.
