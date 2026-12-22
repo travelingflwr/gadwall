@@ -29,8 +29,8 @@ local Board = rex.block_type{ name = "gadwall.rex.panel", title = "Gadwall",
   } } }
 
 local STATES = {
-  blocked = { rank = 1, title = "Needs you", word = "needs you", icon = "◆", color = "magenta" },
-  error   = { rank = 2, title = "Trouble",   word = "error",     icon = "✖", color = "red" },
+  blocked = { rank = 1, title = "Needs you", word = "needs you", icon = "◆", color = "magenta", loud = true },
+  error   = { rank = 2, title = "Trouble",   word = "error",     icon = "✖", color = "red", loud = true },
   done    = { rank = 3, title = "Done",      word = "done",      icon = "●", color = "green" },
   working = { rank = 4, title = "Working",   word = "working",   icon = "◐", color = "yellow" },
   idle    = { rank = 5, title = "Idle",      word = "idle",      icon = "○", color = "blue" },
@@ -66,7 +66,50 @@ end
 -- theme's background color, so it reads on any theme.
 local LOOKS = {
   plain = {}, bold = { bold = true }, dim = { dim = true }, chip = { bold = true, reverse = true },
+  note = { italic = true }, soft = { italic = true, dim = true },
 }
+
+-- A block can't choose a font: it draws in the terminal's. Unicode has whole
+-- alphabets that look like other fonts, though, and those do for a heading.
+-- F goes through them; a screen reader may spell them out, so "Plain" is one.
+local function glyph(c) -- a code point as UTF-8
+  local floor, char = math.floor, string.char
+  if c < 0x10000 then return char(224 + floor(c / 4096), 128 + floor(c / 64) % 64, 128 + c % 64) end
+  return char(240 + floor(c / 262144), 128 + floor(c / 4096) % 64, 128 + floor(c / 64) % 64, 128 + c % 64)
+end
+-- The outline capitals Unicode had already put elsewhere.
+local MOVED = { [0x1D53A] = 0x2102, [0x1D53F] = 0x210D, [0x1D545] = 0x2115, [0x1D547] = 0x2119,
+  [0x1D548] = 0x211A, [0x1D549] = 0x211D, [0x1D551] = 0x2124 }
+local FACES = {
+  { name = "Plain" }, { name = "Outline", upper = 0x1D538, lower = 0x1D552 },
+  { name = "Sans", upper = 0x1D5D4, lower = 0x1D5EE },
+  { name = "Slanted", upper = 0x1D63C, lower = 0x1D656 }, { name = "Serif", upper = 0x1D400, lower = 0x1D41A },
+  { name = "Typewriter", upper = 0x1D670, lower = 0x1D68A },
+}
+local function face_of(self)
+  for i, f in ipairs(FACES) do if f.name == self.state.heading then return i, f end end
+  return 1, FACES[1]
+end
+
+local function heading(self, s)
+  local _, face = face_of(self)
+  if not face.upper then return s end
+  -- These letters come from other fonts and are wider than a cell, so each gets two.
+  return (s:gsub(".", function(ch)
+    if not ch:find("%a") then return ch .. " " end
+    local b = ch:byte()
+    local c = b < 97 and face.upper + b - 65 or face.lower + b - 97
+    return glyph(MOVED[c] or c) .. " "
+  end))
+end
+
+-- GADWALL in letters two lines tall, when there's room.
+local BIG = {
+  { "█▀▀", "█▄█", "red" }, { "▄▀█", "█▀█", "yellow" }, { "█▀▄", "█▄▀", "green" }, { "█ █ █", "▀▄▀▄▀", "cyan" },
+  { "▄▀█", "█▀█", "blue" }, { "█  ", "█▄▄", "magenta" }, { "█  ", "█▄▄", "red" },
+}
+local BIG_WIDTH = 30
+
 local styles = {}
 local function paint(s, color, how)
   local key = (color or "") .. "/" .. (how or "plain")
@@ -86,14 +129,19 @@ end
 -- Prints one full-width line: `left` pieces, a gap, then `right` pieces. Each
 -- piece is { text, color, look }; no color means the theme's text color. `fill`
 -- is a color to paint the whole line with. Pieces on the left are cut to fit.
-local function line(frame, y, left, right, fill)
+-- A short fill with round ends (Powerline's half circles), as wide as its text
+-- and two cells more.
+local function pill(s, color)
+  return { "\238\130\182", color }, { s, color, "chip" }, { "\238\130\180", color }
+end
+
+local function line(frame, y, left, right)
   if y < 1 or y > frame.height then return end
   local room = frame.width
   for _, p in ipairs(right or {}) do room = room - text.width(p[1]) end
   local out = {}
   local function add(s, color, how)
     if s == "" then return end
-    if fill then color, how = fill, "chip" end
     out[#out + 1] = paint(s, color, how)
   end
   for _, p in ipairs(left) do
@@ -130,6 +178,40 @@ local function rows_of(self)
 end
 
 -- One row per pane and record, so two claude-code panes don't share a row.
+-- A program can report several statuses for one pane: Claude Code may be done
+-- while a command it left in the background still works. That's one agent, and
+-- the first of these it has is what it's doing.
+local SAY = { blocked = 1, error = 2, working = 3, done = 4, idle = 5 }
+
+local function merged(self)
+  local out = {}
+  for key, row in pairs(rows_of(self)) do
+    local id = row.block .. "|" .. row.app
+    local best = out[id]
+    local a, b = SAY[row.state] or 5, best and (SAY[best.row.state] or 5)
+    if not best or a < b or (a == b and key < best.key) then out[id] = { key = key, row = row } end
+  end
+  return out
+end
+
+-- Writes down each agent's state when it's new, for Pulse, and forgets the
+-- agents that are gone.
+local LOG_MAX = 60
+local function note_states(self)
+  local logs, now = self.state.logs or {}, merged(self)
+  for id, m in pairs(now) do
+    local log = logs[id] or {}
+    local last = log[#log]
+    if not last or last.state ~= m.row.state then
+      log[#log + 1] = { state = m.row.state, at = last and math.max(last.at, m.row.since) or m.row.since }
+      if #log > LOG_MAX then table.remove(log, 1) end
+    end
+    logs[id] = log
+  end
+  for id in pairs(logs) do if not now[id] then logs[id] = nil end end
+  self.state.logs = logs
+end
+
 local function put(self, block, r)
   local rows, key = rows_of(self), block .. "|" .. (r.id or "")
   local old, state = rows[key] or {}, r.state or "idle"
@@ -177,6 +259,7 @@ local function sync(self)
   for key in pairs(rows_of(self)) do
     if not seen[key] then self.state.rows[key] = nil end
   end
+  note_states(self)
 end
 
 Board.on["terminal.program_status_changed"] = function(self, ev)
@@ -185,11 +268,13 @@ Board.on["terminal.program_status_changed"] = function(self, ev)
   local r = ev.record
   r.id = ev.id
   put(self, ev.block_id, r)
+  note_states(self)
 end
 
 Board.on["terminal.program_status_removed"] = function(self, ev)
   local rows = rows_of(self)
   for _, id in ipairs(ev.ids or {}) do rows[ev.block_id .. "|" .. (id or "")] = nil end
+  note_states(self)
 end
 
 Board.on["block_closed"] = function(self, ev)
@@ -197,6 +282,80 @@ Board.on["block_closed"] = function(self, ev)
   for key, row in pairs(rows_of(self)) do
     if id and row.block == id then self.state.rows[key] = nil end
   end
+  note_states(self)
+end
+
+--------------------------------------------------------------------- Pulse
+-- In an agent's card, once it has a history: its states over time as a
+-- timeline, a meter of how much of it was work, and a flow of its last steps.
+-- Rex keeps only an agent's current state, so the panel writes down each change.
+
+local function took(seconds)
+  seconds = math.max(0, seconds) -- Rex's clock can be a moment ahead
+  if seconds < 60 then return math.floor(seconds) .. "s" end
+  if seconds < 3600 then return math.floor(seconds / 60) .. "m" end
+  return math.floor(seconds / 3600) .. "h"
+end
+
+-- The shortest of these that holds everything written down.
+local function window_of(list, now)
+  local oldest = now
+  for _, c in ipairs(list) do if c.log and c.log[1] then oldest = math.min(oldest, c.log[1].at) end end
+  for _, m in ipairs{ 5, 15, 30, 60, 180 } do if now - oldest <= m * 60 then return m * 60 end end
+  return 180 * 60
+end
+
+local function timeline(log, from, now, columns)
+  local pieces, step, shown = {}, (now - from) / columns, nil
+  for i = 1, columns do
+    local a, b, best = from + (i - 1) * step, from + i * step, nil
+    -- A column can hold several states: the one that wanted you most shows.
+    for n, e in ipairs(log) do
+      local till = log[n + 1] and log[n + 1].at or now + 1
+      if e.at < b and till > a and (not best or look(e.state).rank < look(best).rank) then best = e.state end
+    end
+    if i == columns then best = log[#log].state end
+    local l = best and look(best)
+    if not l then pieces[i] = { "·", nil, "dim" }
+    elseif i == columns or (l.loud and best ~= shown) then pieces[i] = { l.icon, l.color, "bold" }
+    else pieces[i] = { (l.loud or best == "working") and "━" or "─", l.color } end
+    shown = best
+  end
+  return pieces
+end
+
+local function meter(log, from, now)
+  local work, all = 0, 0
+  for n, e in ipairs(log) do
+    local a, b = math.max(e.at, from), log[n + 1] and log[n + 1].at or now
+    if b > a then
+      all = all + b - a
+      if e.state == "working" then work = work + b - a end
+    end
+  end
+  local share = all > 0 and work / all or 0
+  local on = math.floor(share * 8 + 0.5)
+  return { { ("━"):rep(on), "yellow" }, { ("─"):rep(8 - on), nil, "dim" },
+    { ("%4d%% "):format(math.floor(share * 100 + 0.5)), nil, "dim" } }
+end
+
+-- The last steps that fit, newest at the right end.
+local function flow(log, now, width)
+  local steps, used = {}, 0
+  for n = #log, 1, -1 do
+    local l, till = look(log[n].state), log[n + 1] and log[n + 1].at or now
+    local s = l.icon .. " " .. took(till - log[n].at)
+    local arrow = steps[1] and " → " or ""
+    local more = n > 1 and 2 or 0 -- room for the "… " that says there's more
+    if used + text.width(s .. arrow) + more > width then
+      table.insert(steps, 1, { "… ", nil, "dim" })
+      break
+    end
+    used = used + text.width(s .. arrow)
+    if arrow ~= "" then table.insert(steps, 1, { arrow, nil, "dim" }) end
+    table.insert(steps, 1, { s, l.color, l.loud and "bold" or nil })
+  end
+  return steps
 end
 
 local function view_of(self)
@@ -208,9 +367,9 @@ end
 -- { key, section, title, tag, word, text, when, icon, color, spin, row }
 local function agents(self)
   local out = {}
-  for key, row in pairs(rows_of(self)) do
-    local l = look(row.state)
-    out[#out + 1] = { key = key, rank = l.rank, since = row.since, section = l.title, title = row.name or row.app,
+  for id, m in pairs(merged(self)) do
+    local row, l = m.row, look(m.row.state)
+    out[#out + 1] = { key = id, log = (self.state.logs or {})[id], rank = l.rank, since = row.since, section = l.title, title = row.name or row.app,
       tag = row.app, word = l.word, text = row.msg, when = ago(os.time() - row.since),
       icon = l.icon, color = l.color, spin = row.state == "working", row = row }
   end
@@ -428,10 +587,20 @@ Board.keys["tab"] = function(self) turn(self, 1) end
 Board.keys["left"] = function(self) turn(self, -1) end
 for i, v in ipairs(VIEWS) do Board.keys[tostring(i)] = function(self) show(self, v.id) end end
 Board.keys["r"] = function(self) gather(self, true); self:redraw() end
+Board.keys["f"] = function(self)
+  self.state.heading = FACES[face_of(self) % #FACES + 1].name
+  local note = "Headings: " .. self.state.heading
+  self.cache.note = note
+  self:redraw()
+  self:after(2, function()
+    if self.cache.note == note then self.cache.note = nil; self:redraw() end
+  end)
+end
+
 Board.on["mouse"] = function(self, ev)
   if ev.kind == "wheel" then return move(self, (ev.dy or 0) > 0 and 1 or -1) end
   if ev.kind ~= "press" or ev.button ~= "left" then return end
-  if ev.y == 2 then
+  if ev.y == (self.cache.tab_row or 2) then
     for _, t in ipairs(self.cache.tabs or {}) do if ev.x >= t.from and ev.x <= t.to then return show(self, t.id) end end
   end
   local hit = (self.cache.hits or {})[ev.y]
@@ -461,32 +630,71 @@ local function start(self)
   end
 end
 
--- A card is up to three lines, or one when the panel is wide. The picked card's
--- first line is filled with its color.
-local function card(self, frame, y, c, picked, wide)
-  local icon, fill = c.icon, picked and c.color or nil
-  if c.spin and self.cache.spin then icon = SPIN[self.cache.spin % #SPIN + 1] end
-  local bar = { picked and "█" or "▌", c.color }
-  local time = { { c.when .. " ", c.color } }
-  local chip = c.tag ~= "" and { " " .. c.tag .. " ", app_color(c.tag), "chip" } or { "" }
-  if wide then
-    line(frame, y, { bar, { " " .. icon .. " ", c.color, "bold" },
-      { text.pad(fit(c.title, 26), 26), nil, "bold" }, { "  " }, chip,
-      { "  " .. text.pad(c.word, 10) .. "  ", c.color, "bold" }, { c.text, nil, "dim" } }, time, fill)
-    return
+-- Text in lines of at most width, broken between words; what doesn't fit in
+-- the last one is cut.
+local function wrap(s, width, most)
+  local out, now = {}, ""
+  for word in s:gmatch("%S+") do
+    local longer = now == "" and word or now .. " " .. word
+    if now == "" or #out == most - 1 or text.width(longer) <= width then now = longer
+    else out[#out + 1] = now; now = word end
   end
-  line(frame, y, { { fill and " " or "▌", c.color }, { " " .. icon .. " ", c.color, "bold" }, { c.title, nil, "bold" } }, time, fill)
-  if c.tag ~= "" or c.word ~= "" then
-    y = y + 1
-    line(frame, y, { bar, { "   " }, chip, { c.tag ~= "" and "  " or "" }, { c.word, c.color, "bold" } })
-  end
-  if c.text ~= "" then line(frame, y + 1, { bar, { "   " }, { c.text, nil, not picked and "dim" or nil } }) end
+  if now ~= "" then out[#out + 1] = now end
+  return out
 end
 
-local function height(c, wide, menu)
-  local extra = menu and menu.key == c.key and #c.choices or 0
-  if wide then return 1 + extra end
-  return extra + 1 + ((c.tag ~= "" or c.word ~= "") and 1 or 0) + (c.text ~= "" and 1 or 0)
+-- The panel is calm by default: thin round edges, plain text. A pill of
+-- color holds the name of a card that wants you, and of the picked one while
+-- you're here.
+local function loud(c) return c.row and c.log and look(c.row.state).loud end
+
+local function picking(self, c)
+  return c.key == self.cache.pick and (self.options.panel or self.cache.focused or self.cache.menu ~= nil)
+end
+
+-- What's under a card's title: a list of { left, right } lines. As many as it
+-- has something to say on: an agent that has only ever done one thing has no
+-- timeline, and its last steps show when it wants you or is picked.
+local function body(c, picked, w, span)
+  local out, now, log = {}, os.time(), c.log
+  local past, more = log and #log > 1, picked or loud(c)
+  if c.tag ~= "" or c.word ~= "" then
+    local tag = { c.tag, app_color(c.tag) }
+    out[#out + 1] = { { c.tag ~= "" and tag or { "" }, { c.tag ~= "" and "  " or "" }, { c.word, c.color, more and "bold" or nil } },
+      past and meter(log, now - span, now) or nil }
+  end
+  for _, l in ipairs(wrap(c.text, w - 5, not log and 1 or more and 3 or 2)) do
+    out[#out + 1] = { { { l, nil, more and "note" or "soft" } } }
+  end
+  if past then out[#out + 1] = { timeline(log, now - span, now, w - 5) } end
+  if past and more then out[#out + 1] = { flow(log, now, w - 5) } end
+  return out
+end
+
+-- In a wide panel a card is its first line.
+local function card(self, frame, y, c, picked, wide, under, open)
+  local icon = c.icon
+  if c.spin and self.cache.spin then icon = SPIN[self.cache.spin % #SPIN + 1] end
+  local time = { { c.when .. " ", c.color } }
+  local title = wide and 26 or frame.width - 5 - text.width(time[1][1])
+  local left = { { #under > 0 and "╭" or " ", c.color } }
+  if picked or loud(c) then
+    for _, p in ipairs{ pill(icon .. " " .. fit(c.title, title), c.color) } do left[#left + 1] = p end
+  else
+    left[#left + 1] = { " " .. icon .. " ", c.color, "bold" }
+    left[#left + 1] = { fit(c.title, title) .. " ", nil, "bold" }
+  end
+  if wide then
+    left[#left + 1] = { (" "):rep(28 - text.width(fit(c.title, title))) }
+    left[#left + 1] = { c.tag, app_color(c.tag) }
+    left[#left + 1] = { "  " .. text.pad(c.word, 10) .. "  ", c.color }
+    left[#left + 1] = { c.text, nil, "soft" }
+  end
+  line(frame, y, left, time)
+  if wide then return end
+  for i, l in ipairs(under) do
+    line(frame, y + i, { { (i == #under and not open) and "╰   " or "│   ", c.color }, unpack(l[1]) }, l[2])
+  end
 end
 
 function Board:draw(frame)
@@ -496,47 +704,61 @@ function Board:draw(frame)
 
   -- Title, with a count of each agent state whatever the view: who needs you
   -- should never be a tab away.
-  local counts, pills = {}, {}
-  for _, row in pairs(rows_of(self)) do local l = look(row.state); counts[l] = (counts[l] or 0) + 1 end
+  local counts, pills, more = {}, {}, {}
+  local big = w >= BIG_WIDTH + 9 and h >= 20
+  for _, m in pairs(merged(self)) do local l = look(m.row.state); counts[l] = (counts[l] or 0) + 1 end
   for _, id in ipairs{ "blocked", "error", "done", "working", "idle" } do
     local l = STATES[id]
-    if counts[l] then pills[#pills + 1] = { l.icon .. counts[l] .. " ", l.color, "bold" } end
+    -- Beside the big title: what wants you above, the rest below.
+    local row = big and (id == "working" or id == "idle") and more or pills
+    if counts[l] then row[#row + 1] = { l.icon .. counts[l] .. " ", l.color, "bold" } end
   end
-  line(frame, 1, { { " ▲", "red" }, { "▲", "yellow" }, { "▲", "green" }, { " Gadwall", nil, "bold" } }, pills)
+  if big then
+    for n, right in ipairs{ pills, more } do
+      local letters = {}
+      for _, l in ipairs(BIG) do letters[#letters + 1] = { " " .. l[n], l[3], "bold" } end
+      line(frame, n, letters, right)
+    end
+  else
+    line(frame, 1, { { " ▲", "red" }, { "▲", "yellow" }, { "▲", "green" }, { " Gadwall", nil, "bold" } }, pills)
+  end
+  local head = big and 3 or 1 -- the last line of the title; a big one has a gap under it
 
   -- The views. The one on screen is a chip.
   local tabs, x, at = {}, 1, {}
   for _, v in ipairs(VIEWS) do
     local s = " " .. v.title .. " "
     if w < 34 then s = v == view and s or " " .. v.title:sub(1, 2) end
-    if v == view then tabs[#tabs + 1] = { s, "yellow", "chip" }
+    if v == view then
+      for _, p in ipairs{ pill(s:match("^ ?(.-) ?$"), "yellow") } do tabs[#tabs + 1] = p end
     elseif v.id == "now" and counts[STATES.blocked] then tabs[#tabs + 1] = { s, "magenta", "bold" }
     else tabs[#tabs + 1] = { s, nil, "dim" } end
     at[#at + 1] = { id = v.id, from = x, to = x + text.width(s) - 1 }
     x = x + text.width(s)
   end
   self.cache.tabs = at
-  line(frame, 2, tabs)
+  self.cache.tab_row = head + 1
+  line(frame, head + 1, tabs)
   local stripe = { "red", "yellow", "green", "cyan", "blue", "magenta" }
   local pieces, from = {}, 0
   for i, color in ipairs(stripe) do
     local to = math.floor(w * i / #stripe)
-    pieces[i] = { ("▀"):rep(to - from), color }
+    pieces[i] = { ("─"):rep(to - from), color }
     from = to
   end
-  line(frame, 3, pieces)
-  local TOP = 4 -- the first line of cards
+  line(frame, head + 2, pieces)
+  local TOP = head + 3 -- the first line of cards
 
   local snap = (self.cache.snaps or {})[view.id]
   if #list == 0 then
     if view.id == "now" then
-      line(frame, 5, { { "  No agents here yet." } })
-      line(frame, 6, { { "  They show up when they report.", nil, "dim" } })
+      line(frame, TOP + 1, { { "  No agents here yet." } })
+      line(frame, TOP + 2, { { "  They show up when they report.", nil, "dim" } })
     elseif self.cache.broken or not self.options.gad then
-      line(frame, 5, { { "  Can't run gad.", "red", "bold" } })
-      line(frame, 6, { { "  gad doctor says why.", nil, "dim" } })
+      line(frame, TOP + 1, { { "  Can't run gad.", "red", "bold" } })
+      line(frame, TOP + 2, { { "  gad doctor says why.", nil, "dim" } })
     else
-      line(frame, 5, { { snap and "  " .. view.none or "  Gathering…" } })
+      line(frame, TOP + 1, { { snap and "  " .. view.none or "  Gathering…" } })
     end
   end
 
@@ -547,6 +769,7 @@ function Board:draw(frame)
     per[c.section] = (per[c.section] or 0) + 1
   end
   if not found then self.cache.pick = list[1] and list[1].key end
+  local span = window_of(list, os.time()) -- the same for every card, so they line up
   local items, y, section, top, bottom = {}, 0, nil, 0, 0
   for _, c in ipairs(list) do
     if c.section ~= section then
@@ -554,8 +777,9 @@ function Board:draw(frame)
       items[#items + 1] = { y = y, head = c }
       y = y + 1
     end
-    local tall = height(c, wide, self.cache.menu)
-    items[#items + 1] = { y = y, card = c, tall = tall }
+    local under = wide and {} or body(c, picking(self, c), w, span)
+    local tall = 1 + #under + (self.cache.menu and self.cache.menu.key == c.key and #c.choices or 0)
+    items[#items + 1] = { y = y, card = c, tall = tall, under = under }
     if c.key == self.cache.pick then top, bottom = y - 1, y + tall end
     y = y + tall + (wide and 0 or 1)
   end
@@ -570,16 +794,17 @@ function Board:draw(frame)
   for _, it in ipairs(items) do
     local row = it.y - scroll + TOP
     if it.head and row >= TOP and row < h then
-      line(frame, row, { { " " .. it.head.section, it.head.color, "bold" }, { "  " .. per[it.head.section], nil, "dim" } })
+      line(frame, row, { { " " .. heading(self, it.head.section), it.head.color, "bold" }, { "  " .. per[it.head.section], nil, "dim" } })
     elseif it.card and row >= TOP and row + it.tall - 1 < h then
-      card(self, frame, row, it.card, it.card.key == self.cache.pick, wide)
+      card(self, frame, row, it.card, picking(self, it.card), wide, it.under,
+        self.cache.menu and self.cache.menu.key == it.card.key)
       for i = row, row + it.tall - 1 do hits[i] = { key = it.card.key } end
       local menu = self.cache.menu
       if menu and menu.key == it.card.key then
         local first = row + it.tall - #it.card.choices
         for n, choice in ipairs(it.card.choices) do
           local on = n == menu.at
-          line(frame, first + n - 1, { { "█", it.card.color }, { on and "  ❯ " or "    ", "green", "bold" },
+          line(frame, first + n - 1, { { n == #it.card.choices and "╰" or "│", it.card.color }, { on and " ❯ " or "   ", "green", "bold" },
             { choice.title, on and "green" or nil, on and "bold" or nil } })
           hits[first + n - 1] = { key = it.card.key, choice = n }
         end
@@ -590,7 +815,11 @@ function Board:draw(frame)
 
   -- Hints, and how fresh a gathered view is.
   local right = {}
-  if view.id ~= "now" then
+  if view.id == "now" then
+    for _, c in ipairs(list) do
+      if not wide and c.log and #c.log > 1 then right = { { "timeline " .. took(span) .. " ", nil, "dim" } } end
+    end
+  else
     if waiting(self) then right = { { "gathering ", "yellow" } }
     elseif snap and (snap.error or #(snap.warnings or {}) > 0) then right = { { snap.error and "✖ old " or "▲ partial ", "red" } }
     elseif snap then right = { { ago(os.time() - snap.time) .. " ", nil, "dim" } } end

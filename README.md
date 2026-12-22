@@ -43,6 +43,10 @@ A kind's tracked folders (`track` below) are given to the agent with `--add-dir`
 | Places | Every place | Start an agent there |
 | Tidy | What Tidy Up found | Pick a fix |
 
+An agent's card grows as it has more to say. Once it has done more than one thing, it shows how much of the time it was working, a timeline of its states (the bottom line says how long it covers, up to 3 hours) and, for a card that wants you or is picked, its last steps: `◐ 22m → ◆ 12m → ◐ 16s`. Rex keeps only an agent's current state, so the panel writes down each change while it's open; a panel that has just opened has no history yet.
+
+The panel is quiet on purpose: thin lines, and a pill of color only around the name of an agent that needs you or is in trouble, or the card you've picked. `f` changes the letters of the headings.
+
 Move with `←` `→` or `1`–`5`, `↑` `↓` or `j` `k`, `Enter`, `r` to gather again and `Esc` to close, or click. `gad panel refresh` gathers the views in the background, so an offline host never holds up the panel. The Tail, Nod and Gadwall for Mac use the same shapes and colors.
 
 Change or drop the key with `require("gadwall").setup{ panel_key = "ctrl+a>g" }` (or `false`).
