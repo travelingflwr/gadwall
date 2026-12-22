@@ -63,11 +63,13 @@ final class Agentpad {
                     self.bridge = bridge
                     for try await snap in bridge.events() {
                         self.snapshot = snap
+                        StateHistory.shared.note(snap.agents)
                         self.connection = .live
                         wait = .seconds(1)
                     }
                 } catch {
                     self.connection = .down(Self.describe(error))
+                    StateHistory.shared.pause()
                 }
                 try? await Task.sleep(for: wait)
                 wait = min(wait * 2, .seconds(10))
