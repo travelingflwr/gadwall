@@ -12,6 +12,8 @@
 --     Tidy Up Threads…      archive (close) tabs that are doubled, quiet, or in a closed place
 --     Think…                Dreaming: pick a subject, then continue a conversation or start one
 --   Gadwall
+--     Show or Hide the Panel (Ctrl-A B) who needs you now, today, threads, places
+--                           and Tidy Up, floating over the tab (gadwall_panel.lua)
 --     Today's Board…        (⌃⌘B) overdue, due soon, unfinished, this week
 --     New <Kind>…           for each kind with create = true (a case, say)
 --     Tidy Up…              what's stale, unreachable, overdue
@@ -27,6 +29,8 @@
 --
 --     require("gadwall")
 --
+-- and gadwall_panel.lua beside it, for the panel (Rex server 1.1 or later).
+--
 -- Optional: require("gadwall").setup{ key = "alt+cmd+t", board_key = "ctrl+cmd+b", bin = "~/.local/bin/gad" }
 -- Written for Lua 5.1 (what Rex embeds). Every command runs through rex.exec
 -- with an argument list, never a shell.
@@ -36,8 +40,8 @@ local M = {}
 local has_ui, ui = pcall(function() return rex.ui end)
 if not has_ui or ui == nil then return M end
 
-local config = { key = "alt+cmd+t", board_key = "ctrl+cmd+b", bin = nil }
-local bound_key, bound_board_key = nil, nil
+local config = { key = "alt+cmd+t", board_key = "ctrl+cmd+b", panel_key = "ctrl+a>b", bin = nil }
+local bound_key, bound_board_key, bound_panel_key = nil, nil, nil
 
 local is_windows = (package and package.config or "/"):sub(1, 1) == "\\"
 
@@ -564,6 +568,79 @@ local function manager(ctx) open_page(ctx, nil) end
 local function surface(ctx) open_page(ctx, "surface") end
 
 ---------------------------------------------------------------------------
+-- The panel (gadwall_panel.lua): who needs you, and your work, in one block
+---------------------------------------------------------------------------
+
+local PANEL, PANEL_COLUMNS = "gadwall.rex.panel", 40
+
+-- Where gad keeps its state, as stateDir in config.go has it.
+local function state_dir()
+  local d = getenv("GAD_STATE_DIR")
+  if d then return expand(d) end
+  if is_windows and getenv("LOCALAPPDATA") then return expand(getenv("LOCALAPPDATA")) .. "/gadwall" end
+  if getenv("XDG_STATE_HOME") then return expand(getenv("XDG_STATE_HOME")) .. "/gadwall" end
+  return home .. "/.local/state/gadwall"
+end
+
+local function panel_block(ctx, floating)
+  return { block = { flavor = PANEL, label = "Gadwall", options = { session = ctx.session_id, panel = floating,
+    client = floating and ctx.client_id or nil, gad = find_tools().gad, state = state_dir() } } }
+end
+
+-- The panel's width as a part of the window: about PANEL_COLUMNS on any screen.
+local function panel_width(session, window, view)
+  local block, part
+  local function first(node)
+    if not node or block then return end
+    if node.block_id then
+      block, part = node.block_id, node.rect and node.rect[3] or 1
+      return
+    end
+    if node.split then first(node.split.before); first(node.split.after) end
+  end
+  for _, w in ipairs(view.windows or {}) do
+    if w.window_id == window then
+      for _, l in ipairs(w.layers or {}) do if l.kind == "tiled" then first(l.layout) end end
+    end
+  end
+  local size = block and rex.call("com.superlogical.terminal.size", { session_id = session, block_id = block })
+  if type(size) ~= "table" or (size.columns or 0) < 1 or (part or 0) <= 0 then return 0.25 end
+  return math.max(0.15, math.min(0.95, PANEL_COLUMNS / (size.columns / part)))
+end
+
+-- panel floats the panel over the left of the tab, or closes it.
+local function panel(ctx)
+  local session = ctx.session_id
+  if not session then fail("open Gadwall from a Rex window") end
+  local view, err = rex.call("session.view", { session_id = session })
+  if not view then fail(err) end
+  local here = false
+  for _, w in ipairs(view.windows or {}) do
+    for _, l in ipairs(w.layers or {}) do
+      for _, b in ipairs(l.kind == "floating" and l.blocks or {}) do
+        if b.flavor == PANEL then
+          -- One at a time: a panel left in another tab goes too.
+          rex.call("session.close_layer", { session_id = session, layer_id = l.layer_id })
+          here = here or w.window_id == view.active_window_id
+        end
+      end
+    end
+  end
+  if here then return end
+  local made, why = rex.call("session.new_layer", { session_id = session, focus = true, window_id = view.active_window_id,
+    bounds = { 0, 0, panel_width(session, view.active_window_id, view), 1 }, layout = panel_block(ctx, true) })
+  if not made then fail(why) end
+end
+
+-- panel_beside docks it to the right of the focused pane.
+local function panel_beside(ctx)
+  if not (ctx.session_id and ctx.block_id) then fail("focus a pane first") end
+  local made, why = rex.call("session.new_split", { session_id = ctx.session_id, anchor_id = ctx.block_id,
+    direction = "horizontal", side = "after", ratio = 0.75, focus = false, layout = panel_block(ctx, false) })
+  if not made then fail(why) end
+end
+
+---------------------------------------------------------------------------
 -- Registering
 ---------------------------------------------------------------------------
 
@@ -594,6 +671,15 @@ action("gad_surface", "Open Surface…", "Weather for your places, your airports
   "gad surface weather aviation metar taf airport rex news proactive cards", surface, "Gadwall")
 action("gad_shell", "Open Shell in…", "A shell session in a project's or case's folder",
   "gad shell terminal session project case folder", shell, "Gadwall")
+
+-- Rex before server 1.1 has no Lua blocks, so no panel.
+if rex.plugin then
+  rex.plugin{ name = "gadwall", module = "gadwall_panel" }
+  action("gad_panel", "Show or Hide the Panel", "Who needs you now, today, threads, places and Tidy Up, floating over this tab",
+    "gad panel agents now today board sidebar status blocked", panel, "Gadwall")
+  action("gad_panel_beside", "Open the Panel Beside This Pane", "The panel in a pane of its own",
+    "gad panel agents dock split", panel_beside, "Gadwall")
+end
 
 -- A New <Kind>… action for each kind that's created from a template.
 local ok, kinds = pcall(gad_json, { "kinds", "--json" }, 20)
@@ -631,8 +717,15 @@ local function bind_board_key(key)
   if key then rex.bind(key, "gad_today"); bound_board_key = key end
 end
 
+local function bind_panel_key(key)
+  if bound_panel_key ~= nil then pcall(rex.unbind, bound_panel_key) end
+  bound_panel_key = nil
+  if key and rex.plugin then rex.bind(key, "gad_panel"); bound_panel_key = key end
+end
+
 function M.setup(opts)
   opts = opts or {}
+  if opts.panel_key ~= nil then bind_panel_key(opts.panel_key) end
   if opts.board_key ~= nil then bind_board_key(opts.board_key) end
   if opts.bin ~= nil then config.bin = opts.bin; tools = nil end
   if opts.key ~= nil then bind_key(opts.key) end
@@ -641,6 +734,7 @@ end
 
 bind_key(config.key)
 bind_board_key(config.board_key)
+bind_panel_key(config.panel_key)
 
 M._internal = { find_tools = find_tools, gad = gad, start_thread = start_thread, start_from_place = start_from_place,
   tidy = tidy, manage = manage, go_to_thread = go_to_thread, new_rex_thread = new_rex_thread, today = today, browse = browse, new_folder = new_folder, apply_fix = apply_fix,

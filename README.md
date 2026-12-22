@@ -31,6 +31,22 @@ You decide what your work is called. One machine might have **projects** (reposi
 
 A kind's tracked folders (`track` below) are given to the agent with `--add-dir`, so a case's thread can read its share too. Claude Code and Codex take that flag; OpenCode doesn't, so it starts in the folder only.
 
+### The panel
+
+**Show or Hide the Panel** (`Ctrl-A B`) floats Gadwall over the left of the tab; **the panel beside this pane** (`gad_panel_beside`) docks it. It's a native Rex block, not a terminal, and takes its colors from your Rex theme. Five views:
+
+| View | What's in it | Enter |
+| --- | --- | --- |
+| Now | Every agent in this session that reports its status: ◆ needs you, ✖ trouble, ● done, ◐ working, ○ idle | Go to its pane |
+| Today | Today's Board | Start an agent there |
+| Threads | Agent threads, on every host | Go to the thread |
+| Places | Every place | Start an agent there |
+| Tidy | What Tidy Up found | Pick a fix |
+
+Move with `←` `→` or `1`–`5`, `↑` `↓` or `j` `k`, `Enter`, `r` to gather again and `Esc` to close, or click. `gad panel refresh` gathers the views in the background, so an offline host never holds up the panel. The Tail, Nod and Gadwall for Mac use the same shapes and colors.
+
+Change or drop the key with `require("gadwall").setup{ panel_key = "ctrl+a>g" }` (or `false`).
+
 ## The Surface
 
 `gad surface open` (or **Open Surface…** in the palette, or **Surface** in the manager's bar) shows a page of cards that keeps itself current while the manager runs:
@@ -119,6 +135,7 @@ On a Mac, `gad autostart on` starts the manager at login and restarts it if it s
 ```sh
 go build -o ~/.local/bin/gad .
 ln -s "$PWD/gadwall.lua" ~/.config/rex/gadwall.lua
+ln -s "$PWD/gadwall_panel.lua" ~/.config/rex/gadwall_panel.lua   # the panel; needs Rex server 1.1
 ```
 
 Then add this line to `~/.config/rex/init.lua`:

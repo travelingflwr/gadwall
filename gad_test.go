@@ -900,3 +900,62 @@ echo '{"type":"result","is_error":false,"total_cost_usd":0.05,"structured_output
 		}
 	}
 }
+
+func TestPanelRows(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	rows, _, err := panelRows("today", []byte(`[{"id":"/p/tidepool","title":"tidepool","subtitle":"Low tides","detail":"Unfinished · project · main ±3 · 4d ago","section":"Unfinished"}]`), now)
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+	r := rows[0]
+	if r.Tag != "project" || r.Word != "main ±3" || r.When != "4d" || r.Tone != "busy" || len(r.Choices) != len(agents) || r.Choices[0].Run[3] != "/p/tidepool" || !r.Choices[0].Show {
+		t.Errorf("today: %+v", r)
+	}
+
+	rows, warnings, err := panelRows("threads", []byte(`{"warnings":["Eider: timed out"],"threads":[
+		{"machine":"Nova","topic":"rex","agent":"codex","title":"One","updated":"2026-12-22T11:55:00Z","window_id":"w1","session_id":"s1","block_id":"b1"},
+		{"machine":"Mallard","host":"Mallard","topic":"x","agent":"codex","title":"Two","updated":"2026-12-22T10:00:00Z","block_id":"b2"},
+		{"machine":"Nova","topic":"rex","agent":"codex","tab":"tab name","block_id":"b3"}]}`), now)
+	if err != nil || len(rows) != 3 || len(warnings) != 1 {
+		t.Fatal(rows, warnings, err)
+	}
+	// A topic's threads stay together, and one with no title shows its tab.
+	if rows[0].When != "5m" || rows[1].Title != "tab name" || rows[1].When != "" || rows[2].Thread["host"] != "Mallard" {
+		t.Errorf("threads: %+v", rows)
+	}
+
+	rows, _, err = panelRows("places", []byte(`[{"key":"/p/a","name":"a","kind":"project","git":{"branch":"main","dirty":2,"ahead":1}},{"key":"/p/b","name":"b","kind":"case","overdue":true,"owner":"mallard"}]`), now)
+	if err != nil || len(rows) != 2 || rows[0].Word != "±2 ↑1" || rows[0].Tone != "busy" || rows[1].Tone != "alert" || len(rows[0].Choices) == 0 || len(rows[1].Choices) != 0 {
+		t.Errorf("places: %+v %v", rows, err)
+	}
+
+	rows, _, err = panelRows("tidy", []byte(`[{"check":"stale","key":"/p/a","name":"a","text":"nothing for 3mo","fixes":[{"id":"park","title":"Park it"},{"id":"ignore","title":"Leave it"}]}]`), now)
+	if err != nil || len(rows) != 1 || strings.Join(rows[0].Choices[0].Run, " ") != "park /p/a" || strings.Join(rows[0].Choices[1].Run, " ") != "ignore /p/a stale" {
+		t.Errorf("tidy: %+v %v", rows, err)
+	}
+	// Nothing to show is an empty list, not null: the panel tells it from no snapshot.
+	if rows, _, _ = panelRows("tidy", []byte(`[]`), now); rows == nil {
+		t.Error("an empty view has null rows")
+	}
+	if _, _, err = panelRows("nope", nil, now); err == nil {
+		t.Error("an unknown view was accepted")
+	}
+}
+
+func TestPanelKeepsRowsWhenRefreshFails(t *testing.T) {
+	t.Setenv("GAD_STATE_DIR", t.TempDir())
+	if err := writePanelView("tidy", PanelView{Rows: []PanelRow{{ID: "x"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshPanelView(filepath.Join(t.TempDir(), "no-such-gad"), "tidy"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(panelDir(), "tidy.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v PanelView
+	if err := json.Unmarshal(b, &v); err != nil || v.Error == "" || len(v.Rows) != 1 {
+		t.Errorf("%+v %v", v, err)
+	}
+}

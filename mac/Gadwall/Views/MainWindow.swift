@@ -11,7 +11,7 @@ struct MainWindow: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $section) {
-                Label("Needs you", systemImage: "hand.raised")
+                Label("Needs you", systemImage: AgentLook.needs.symbol)
                     .badge(agentpad.needsYou)
                     .tag(Section.needsYou)
                 Label("Agents", systemImage: "rectangle.stack")

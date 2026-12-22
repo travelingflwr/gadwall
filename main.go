@@ -56,6 +56,7 @@ const usage = `gad (Gadwall): your work, by kind, and the agent threads on it.
   gad ui (or gui) [--below] [--app APP]  the manager: everything above in a page, in a pane beside this one
   gad serve [--addr HOST:PORT]           the manager's server (127.0.0.1:7357); gad ui starts it
   gad surface [open|kb]                  the Surface: weather, airports and Rex, kept current (open: the page; kb: the Rex picker's knowledge folder)
+  gad panel refresh [view…] [--wait]     gather the Rex panel's views (today, threads, places, tidy) in the background
   gad autostart [on|off]                 on a Mac: start the manager at login and keep it running
   gad config [init]                      where the config is; init writes an example
   gad doctor                             check the setup, and each machine's
@@ -172,6 +173,9 @@ func run(argv []string) error {
 	}
 	if cmd == "serve" {
 		return serveCmd(rest)
+	}
+	if cmd == "panel" {
+		return panelCmd(rest)
 	}
 	if cmd == "surface" {
 		return surfaceCmd(rest)

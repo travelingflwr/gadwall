@@ -14,7 +14,7 @@ struct MenuBarView: View {
             ConnectionLine()
 
             if !snap.requests.isEmpty {
-                Text("Needs you").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Needs you").font(.caption.weight(.semibold)).foregroundStyle(Theme.needs)
                 ForEach(snap.requests.prefix(4)) { req in
                     RequestCard(request: req, compact: true)
                 }
@@ -25,10 +25,10 @@ struct MenuBarView: View {
 
             let working = snap.agents.filter { $0.state == .working }
             if !working.isEmpty {
-                Text("Working").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Working").font(.caption.weight(.semibold)).foregroundStyle(Theme.working)
                 ForEach(working) { a in
                     HStack(spacing: 6) {
-                        Circle().fill(Theme.working).frame(width: 7, height: 7)
+                        LookIcon(.working)
                         Text(a.project).fontWeight(.medium)
                         Text(a.activity ?? "Working").foregroundStyle(.secondary).lineLimit(1)
                     }
