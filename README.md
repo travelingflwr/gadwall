@@ -35,7 +35,7 @@ A kind's tracked folders (`track` below) are given to the agent with `--add-dir`
 
 ### The panel
 
-**Show or Hide the Panel** (`Ctrl-A B`) floats Gadwall over the left of the tab; **the panel beside this pane** (`gad_panel_beside`) docks it. It's a native Rex block, not a terminal, and takes its colors from your Rex theme. Five views:
+**Show or Hide the Panel** (`Ctrl-A X`) floats Gadwall over the left of the tab; `Ctrl-A →` and `Ctrl-A ←` dock it at that side of the tab. The same keys again hide it, and the other arrow moves it across. It's a native Rex block, not a terminal, and takes its colors from your Rex theme. Five views:
 
 | View | What's in it | Enter |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ The panel is quiet on purpose: thin lines, and a pill of color only around the n
 
 Move with `←` `→` or `1`–`5`, `↑` `↓` or `j` `k`, `Enter`, `r` to gather again and `Esc` to close, or click. `gad panel refresh` gathers the views in the background, so an offline host never holds up the panel. The Tail, Nod and Gadwall for Mac use the same shapes and colors.
 
-Change or drop the key with `require("gadwall").setup{ panel_key = "ctrl+a>g" }` (or `false`).
+Change or drop the key with `require("gadwall").setup{ panel_key = "ctrl+a>g" }` (or `false`); `panel_right_key` and `panel_left_key` are the docking keys.
 
 ## The Surface
 

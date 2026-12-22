@@ -12,8 +12,9 @@
 --     Tidy Up Threads…      archive (close) tabs that are doubled, quiet, or in a closed place
 --     Think…                Dreaming: pick a subject, then continue a conversation or start one
 --   Gadwall
---     Show or Hide the Panel (Ctrl-A B) who needs you now, today, threads, places
---                           and Tidy Up, floating over the tab (gadwall_panel.lua)
+--     Show or Hide the Panel (Ctrl-A X) who needs you now, today, threads, places
+--                           and Tidy Up, floating over the tab (gadwall_panel.lua);
+--                           Ctrl-A → and Ctrl-A ← dock it at that side
 --     Today's Board…        (⌃⌘B) overdue, due soon, unfinished, this week
 --     New <Kind>…           for each kind with create = true (a case, say)
 --     Tidy Up…              what's stale, unreachable, overdue
@@ -40,8 +41,9 @@ local M = {}
 local has_ui, ui = pcall(function() return rex.ui end)
 if not has_ui or ui == nil then return M end
 
-local config = { key = "alt+cmd+t", board_key = "ctrl+cmd+b", panel_key = "ctrl+a>b", bin = nil }
-local bound_key, bound_board_key, bound_panel_key = nil, nil, nil
+local config = { key = "alt+cmd+t", board_key = "ctrl+cmd+b", panel_key = "ctrl+a>x",
+  panel_right_key = "ctrl+a>right", panel_left_key = "ctrl+a>left", bin = nil }
+local bound_key, bound_board_key, bound_panel = nil, nil, {}
 
 local is_windows = (package and package.config or "/"):sub(1, 1) == "\\"
 
@@ -632,12 +634,58 @@ local function panel(ctx)
   if not made then fail(why) end
 end
 
--- panel_beside docks it to the right of the focused pane.
-local function panel_beside(ctx)
-  if not (ctx.session_id and ctx.block_id) then fail("focus a pane first") end
-  local made, why = rex.call("session.new_split", { session_id = ctx.session_id, anchor_id = ctx.block_id,
-    direction = "horizontal", side = "after", ratio = 0.75, focus = false, layout = panel_block(ctx, false) })
-  if not made then fail(why) end
+-- panel_dock docks the panel at the left or right edge of the tab, moves it
+-- there (it keeps its timelines, unless panes are stacked there), or closes it if that's where it is.
+local function panel_dock(side)
+  return function(ctx)
+    local session = ctx.session_id
+    if not session then fail("open Gadwall from a Rex window") end
+    local view, err = rex.call("session.view", { session_id = session })
+    if not view then fail(err) end
+    local root, docked
+    for _, w in ipairs(view.windows or {}) do
+      if w.window_id == view.active_window_id then
+        for _, l in ipairs(w.layers or {}) do
+          if l.kind == "tiled" then
+            root = l.layout
+            for _, b in ipairs(l.blocks or {}) do if b.flavor == PANEL then docked = b.block_id end end
+          end
+        end
+      end
+    end
+    if not root then fail("there's no pane here to dock beside") end
+
+    -- The pane furthest to that side, and the side the panel is on now.
+    local edge, edge_x, edge_height, at
+    local function visit(node)
+      if node.block_id then
+        local x = node.rect[1] + node.rect[3] / 2
+        if node.block_id == docked then at = x
+        elseif not edge or (side == "left" and x < edge_x) or (side == "right" and x > edge_x) then
+          edge, edge_x, edge_height = node.block_id, x, node.rect[4]
+        end
+      elseif node.split then visit(node.split.before); visit(node.split.after) end
+    end
+    visit(root)
+
+    local width = math.min(0.5, panel_width(session, view.active_window_id, view))
+    local place = { session_id = session, direction = "horizontal", side = side == "left" and "before" or "after",
+      ratio = side == "left" and width or 1 - width }
+    local done, why
+    if docked and (not edge or (side == "left") == (at < edge_x)) then
+      done, why = rex.call("block.close", { session_id = session, block_id = docked })
+    elseif docked and edge_height > 0.99 then
+      place.block_id, place.anchor_block_id = docked, edge
+      done, why = rex.call("session.move_block", place)
+    else
+      place.anchor_id, place.layout, place.focus = root.block_id or root.split.split_id, panel_block(ctx, false), false
+      done, why = rex.call("session.new_split", place)
+      -- Rex moves a pane only beside another pane, which would leave the panel
+      -- as short as that one; beside a stack, a new panel takes its place.
+      if done and docked then done, why = rex.call("block.close", { session_id = session, block_id = docked }) end
+    end
+    if not done then fail(why) end
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -677,8 +725,10 @@ if rex.plugin then
   rex.plugin{ name = "gadwall", module = "gadwall_panel" }
   action("gad_panel", "Show or Hide the Panel", "Who needs you now, today, threads, places and Tidy Up, floating over this tab",
     "gad panel agents now today board sidebar status blocked", panel, "Gadwall")
-  action("gad_panel_beside", "Open the Panel Beside This Pane", "The panel in a pane of its own",
-    "gad panel agents dock split", panel_beside, "Gadwall")
+  action("gad_panel_right", "Show or Hide the Panel on the Right", "Docked at the right of this tab, in a pane of its own",
+    "gad panel agents dock split beside right", panel_dock("right"), "Gadwall")
+  action("gad_panel_left", "Show or Hide the Panel on the Left", "Docked at the left of this tab, in a pane of its own",
+    "gad panel agents dock split beside left", panel_dock("left"), "Gadwall")
 end
 
 -- A New <Kind>… action for each kind that's created from a template.
@@ -717,15 +767,20 @@ local function bind_board_key(key)
   if key then rex.bind(key, "gad_today"); bound_board_key = key end
 end
 
-local function bind_panel_key(key)
-  if bound_panel_key ~= nil then pcall(rex.unbind, bound_panel_key) end
-  bound_panel_key = nil
-  if key and rex.plugin then rex.bind(key, "gad_panel"); bound_panel_key = key end
+-- The panel's keys, by option name.
+local PANEL_KEYS = { panel_key = "gad_panel", panel_right_key = "gad_panel_right", panel_left_key = "gad_panel_left" }
+
+local function bind_panel_key(option, key)
+  if bound_panel[option] then pcall(rex.unbind, bound_panel[option]) end
+  bound_panel[option] = nil
+  if key and rex.plugin then rex.bind(key, PANEL_KEYS[option]); bound_panel[option] = key end
 end
 
 function M.setup(opts)
   opts = opts or {}
-  if opts.panel_key ~= nil then bind_panel_key(opts.panel_key) end
+  for option in pairs(PANEL_KEYS) do
+    if opts[option] ~= nil then bind_panel_key(option, opts[option]) end
+  end
   if opts.board_key ~= nil then bind_board_key(opts.board_key) end
   if opts.bin ~= nil then config.bin = opts.bin; tools = nil end
   if opts.key ~= nil then bind_key(opts.key) end
@@ -734,7 +789,7 @@ end
 
 bind_key(config.key)
 bind_board_key(config.board_key)
-bind_panel_key(config.panel_key)
+for option in pairs(PANEL_KEYS) do bind_panel_key(option, config[option]) end
 
 M._internal = { find_tools = find_tools, gad = gad, start_thread = start_thread, start_from_place = start_from_place,
   tidy = tidy, manage = manage, go_to_thread = go_to_thread, new_rex_thread = new_rex_thread, today = today, browse = browse, new_folder = new_folder, apply_fix = apply_fix,

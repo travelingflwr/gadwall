@@ -13,7 +13,7 @@
 -- Every color is one of the terminal's own (red, green, ...) and the background is
 -- left alone, so the panel follows the Rex theme. Please keep hex colors out.
 --
--- gadwall.lua declares this block and floats it (Ctrl-A B). The Lua block API is
+-- gadwall.lua declares this block and floats it (Ctrl-A X). The Lua block API is
 -- experimental and undocumented, so a Rex update may break this. Rex's server
 -- log names every field and event it doesn't accept.
 local style, text = rex.tui.style, rex.text
