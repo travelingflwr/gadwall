@@ -605,6 +605,11 @@ Board.on["mouse"] = function(self, ev)
   end
   local hit = (self.cache.hits or {})[ev.y]
   if not hit then return end
+  if hit.duck then
+    self.cache.quack = true
+    self:after(2, function() self.cache.quack = nil; self:redraw() end)
+    return self:redraw()
+  end
   if hit.choice then return choose(self, find(self, hit.key), hit.choice) end
   if self.cache.menu and self.cache.menu.key ~= hit.key then self.cache.menu = nil end
   self.cache.pick = hit.key
@@ -695,6 +700,79 @@ local function card(self, frame, y, c, picked, wide, under, open)
   for i, l in ipairs(under) do
     line(frame, y + i, { { (i == #under and not open) and "╰   " or "│   ", c.color }, unpack(l[1]) }, l[2])
   end
+end
+
+-- Ruckus, a gadwall: the icon's duck, faint, in whatever room the cards leave
+-- at the bottom. The eye tells how the agents are doing. It draws only when
+-- the panel does, so it costs nothing to keep around.
+local DUCKS = {
+  { eye = { 16, 4 }, wing = { 10, 18, 10 },
+    "           ⢀⣠⡤⠶⠶⠶⢤⣄         ",
+    "         ⢠⡾⠋⠁     ⠈⠻⣦       ",
+    "        ⢠⡏          ⠈⢷⡀     ",
+    "        ⣾            ⠈⠳⣄⡀   ",
+    "        ⢿              ⠈⠙⠲⠶⣤",
+    "        ⠸⡇           ⢀⣀⣀⣀⣀⣀⣿",
+    "         ⣷           ⠉⠻⢯⡉⠉  ",
+    "        ⣰⠇             ⠈⢷   ",
+    "⣤⣄⣀⣀⣀⣠⣤⠞⠃               ⣸   ",
+    "⠸⣆⠉⠉⠉                  ⢠⡟   ",
+    " ⠹⣦⡀                 ⢀⣠⠟    ",
+    "  ⠈⠛⠦⣄⣀           ⣀⣤⠶⠛⠁     ",
+    "      ⠉⠙⠛⠓⠲⠶⠶⠶⠒⠚⠛⠋⠉         ",
+  },
+  { eye = { 11, 3 }, wing = { 7, 12, 6 },
+    "      ⣠⠴⠚⠋⠙⠓⢦⡀    ",
+    "     ⢰⠃      ⠹⡄   ",
+    "     ⢿        ⠙⠲⢤⣄",
+    "     ⢸⡄      ⢠⣤⡤⠤⠿",
+    "     ⣸⠃       ⠈⢳  ",
+    "⢶⠦⠤⠶⠚⠁         ⣸  ",
+    "⠈⢧⡀          ⢀⡴⠃  ",
+    "  ⠉⠓⠦⠤⣤⣤⣤⣤⠤⠴⠚⠉    ",
+  },
+}
+local FEATHERS = { "red", "yellow", "green", "cyan", "blue", "magenta" }
+local MOODS = {
+  { of = "blocked", eye = "◆", color = "magenta", says = "Ruckus wants you" },
+  { of = "error", eye = "✖", color = "red", says = "Ruckus is ruffled" },
+  { of = "working", eye = "◆", color = "yellow", says = "Ruckus is on watch" },
+  { of = "done", eye = "◆", color = "green", says = "Ruckus is pleased" },
+  { of = "idle", eye = "─", color = "blue", says = "Ruckus is napping" },
+}
+
+-- Draws the duck between two lines, if one fits, and returns its first line.
+local function ruckus(self, frame, from, to, counts)
+  local duck
+  for _, d in ipairs(DUCKS) do
+    if not duck and to - from + 1 >= #d + 2 and frame.width >= text.width(d[1]) + 2 then duck = d end
+  end
+  if not duck then return end
+  local mood = MOODS[#MOODS]
+  for i = #MOODS, 1, -1 do if counts[STATES[MOODS[i].of]] then mood = MOODS[i] end end
+  local loud = STATES[mood.of].loud
+  local wide = text.width(duck[1])
+  local margin, first = (" "):rep(math.floor((frame.width - wide) / 2)), to - #duck
+  for n, row in ipairs(duck) do
+    local color, x = FEATHERS[math.ceil(n * #FEATHERS / #duck)], 0
+    local out, run = { { margin } }, ""
+    local function flush() if run ~= "" then out[#out + 1] = { run, color, "dim" }; run = "" end end
+    for ch in row:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+      x = x + 1
+      if n == duck.eye[2] and x == duck.eye[1] then
+        flush(); out[#out + 1] = { mood.eye, mood.color, loud and "bold" or "dim" }
+      elseif n == duck.wing[3] and x >= duck.wing[1] and x <= duck.wing[2] then
+        flush()
+        local third = math.floor((x - duck.wing[1]) * 3 / (duck.wing[2] - duck.wing[1] + 1))
+        out[#out + 1] = { "━", ({ "yellow", "green", "cyan" })[third + 1], "dim" }
+      else run = run .. ch end
+    end
+    flush()
+    line(frame, first + n - 1, out)
+  end
+  local says = self.cache.quack and "Quack!" or mood.says
+  line(frame, to, { { (" "):rep(math.floor((frame.width - text.width(says)) / 2)) }, { says, mood.color, "soft" } })
+  return first
 end
 
 function Board:draw(frame)
@@ -811,6 +889,9 @@ function Board:draw(frame)
       end
     end
   end
+  -- The cards end at `y`; without any there's a note of two lines.
+  local pond = ruckus(self, frame, TOP + (#list > 0 and y - scroll or 4), h - 2, counts)
+  if pond then for i = pond, h - 2 do hits[i] = { duck = true } end end
   self.cache.hits = hits
 
   -- Hints, and how fresh a gathered view is.
