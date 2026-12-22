@@ -51,7 +51,7 @@ The panel is quiet on purpose: thin lines, and a pill of color only around the n
 
 The duck at the bottom is **Ruckus**, a gadwall, drawn faintly wherever the cards leave room. Ruckus is on watch while agents work, naps when they're idle, is pleased when one is done, ruffled when one is in trouble, and wants you when an agent does. Click for a quack.
 
-Move with `←` `→` or `1`–`5`, `↑` `↓` or `j` `k`, `Enter`, `r` to gather again and `Esc` to close, or click. `gad panel refresh` gathers the views in the background, so an offline host never holds up the panel. The Tail, Nod and Gadwall for Mac use the same shapes and colors.
+Move with `←` `→` or `1`–`5`, `↑` `↓` or `j` `k`, `Enter`, `r` to gather again and `Esc` to close, or click. `gad panel refresh` gathers the views in the background, so an offline host never holds up the panel. The Tail and Gadwall for iPhone and Mac use the same shapes and colors.
 
 Change or drop the key with `require("gadwall").setup{ panel_key = "ctrl+a>g" }` (or `false`); `panel_right_key` and `panel_left_key` are the docking keys.
 

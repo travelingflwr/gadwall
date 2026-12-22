@@ -44,7 +44,7 @@ struct AgentsPage: View {
                 AgentBoard(snapshot: snap) { agent in actions(for: agent) }
                 if snap.agents.isEmpty, agentpad.connection == .live {
                     ContentUnavailableView("No agents running", systemImage: "moon.zzz",
-                                           description: Text("Start Claude Code in Rex, or start one from Nod, and it shows up here."))
+                                           description: Text("Start Claude Code in Rex, or start one from your iPhone, and it shows up here."))
                 }
             }
             .padding(20)

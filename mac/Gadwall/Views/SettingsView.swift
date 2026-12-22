@@ -98,7 +98,7 @@ struct DevicesSettings: View {
             }
             .overlay { if devices.isEmpty { Text("No phones paired yet.").foregroundStyle(.secondary) } }
             HStack {
-                Text("Pair Nod on your iPhone by scanning a code (Nod → Settings → Pair with a Mac).")
+                Text("Pair Gadwall on your iPhone by scanning a code (Gadwall → Settings → Pair with a Mac).")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Pair a Phone…") { Task { await pair() } }
@@ -162,11 +162,11 @@ struct PairingSheet: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("Scan with Nod").font(.title2.weight(.semibold))
+            Text("Scan with your iPhone").font(.title2.weight(.semibold))
             if let image = qr(offer.link) {
                 Image(nsImage: image).interpolation(.none).resizable().frame(width: 240, height: 240)
             }
-            Text("In Nod: Settings → Pair with a Mac. The code works once, until \(offer.expires.formatted(date: .omitted, time: .shortened)).")
+            Text("In Gadwall on your iPhone: Settings → Pair with a Mac. The code works once, until \(offer.expires.formatted(date: .omitted, time: .shortened)).")
                 .multilineTextAlignment(.center).font(.callout).foregroundStyle(.secondary)
             Button("Done") { done() }.keyboardShortcut(.defaultAction)
         }
@@ -209,7 +209,7 @@ struct BridgeSettings: View {
                     LabeledContent("Notifications", value: s.push ? "on" : "off")
                     LabeledContent("Phones paired", value: "\(s.devices)")
                 }
-                Section("Agents started from Nod") {
+                Section("Agents started from your iPhone") {
                     LabeledContent("Engine", value: s.engine ?? (s.engineError ?? "not found"))
                     LabeledContent("Claude Code", value: s.claude ?? "not found")
                     LabeledContent("Running now", value: "\(s.ownedRunning)")

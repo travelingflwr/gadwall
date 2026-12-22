@@ -6,7 +6,7 @@ options:
   createIntermediateGroups: true
 packages:
   NodKit:
-    # Shared with Nod for iPhone: the agentpad model, client and card views.
+    # Shared with Gadwall for iPhone: the agentpad model, client and card views.
     path: ../../rex-screen/NodKit
 settings:
   base:
