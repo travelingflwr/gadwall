@@ -13,7 +13,7 @@
 --
 -- Rex's Lua is gopher-lua (5.1). A gsub inside a ".." expression has made it
 -- panic, so gsub results go into locals here.
-local M = { version = "0.5.0" }
+local M = { version = "0.6.0" }
 
 --------------------------------------------------------------------- Rex
 
