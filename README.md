@@ -47,7 +47,7 @@ A kind's tracked folders (`track` below) are given to the agent with `--add-dir`
 
 An agent's card grows as it has more to say. Once it has done more than one thing, it shows how much of the time it was working, a timeline of its states (the bottom line says how long it covers, up to 3 hours) and, for a card that wants you or is picked, its last steps: `◐ 22m → ◆ 12m → ◐ 16s`. Rex keeps only an agent's current state, so the panel writes down each change while it's open; a panel that has just opened has no history yet.
 
-The panel is quiet on purpose: thin lines, and a pill of color only around the name of an agent that needs you or is in trouble, or the card you've picked. `f` changes the letters of the headings.
+The panel is quiet on purpose: thin lines, and a pill of color only around the name of an agent that needs you or is in trouble, or the card you've picked.
 
 The duck at the bottom is **Ruckus**, a gadwall, drawn faintly wherever the cards leave room. Ruckus is on watch while agents work, naps when they're idle, is pleased when one is done, ruffled when one is in trouble, and wants you when an agent does. Click for a quack.
 
@@ -144,6 +144,7 @@ On a Mac, `gad autostart on` starts the manager at login and restarts it if it s
 go build -o ~/.local/bin/gad .
 ln -s "$PWD/gadwall.lua" ~/.config/rex/gadwall.lua
 ln -s "$PWD/gadwall_panel.lua" ~/.config/rex/gadwall_panel.lua   # the panel; needs Rex server 1.1
+ln -s "$PWD/plumage.lua" ~/.config/rex/plumage.lua               # how the panel looks
 ```
 
 Then add this line to `~/.config/rex/init.lua`:

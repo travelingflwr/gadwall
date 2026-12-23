@@ -30,7 +30,8 @@
 --
 --     require("gadwall")
 --
--- and gadwall_panel.lua beside it, for the panel (Rex server 1.1 or later).
+-- and gadwall_panel.lua and plumage.lua beside it, for the panel (Rex server
+-- 1.1 or later).
 --
 -- Optional: require("gadwall").setup{ key = "alt+cmd+t", board_key = "ctrl+cmd+b", bin = "~/.local/bin/gad" }
 -- Written for Lua 5.1 (what Rex embeds). Every command runs through rex.exec
