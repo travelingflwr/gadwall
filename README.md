@@ -225,6 +225,9 @@ New Thread opens tabs on this machine; Move Thread carries one to another.
 - **Windows:** `gad` is a native Windows binary. A kind with `host = "wsl"` is reached inside the distro through `wsl.exe -d <distro> -- bash -lc …`, with arguments passed as arguments and never pasted into a script. Gadwall never walks the slow `\\wsl.localhost` share, and shows paths the way Windows opens them (`\\wsl.localhost\Ubuntu\home\…`). WSL is tested with fakes and the cross-compile only, not yet on a real machine, and threads in a WSL place aren't supported yet.
 - **Shares:** Gadwall checks whether a tracked folder can be reached, with a timeout. It never lists what's in it.
 
+On Linux there is also a window of its own for talking to your agents, made
+for Omarchy: see [linux/README.md](linux/README.md).
+
 ## Command line
 
 ```

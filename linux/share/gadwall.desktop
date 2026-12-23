@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Gadwall
+Comment=Talk to your coding agents
+Comment[da]=Tal med dine kodeagenter
+Exec=gadwall
+Icon=gadwall
+Terminal=false
+Categories=Development;
+StartupWMClass=gadwall
