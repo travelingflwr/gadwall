@@ -433,6 +433,12 @@ Board.on["focus"] = function(self, ev) self.cache.focused = ev.focused; self:red
 
 ------------------------------------------------------------------ drawing
 
+-- Someone needs you: an agent is blocked or in trouble.
+local function wants_you(self)
+  for _, m in pairs(merged(self)) do if look(m.row.state).loud then return true end end
+  return false
+end
+
 local function start(self)
   self.cache.started = true
   self:after(0, function() read(self); sync(self); gather(self); self:redraw() end)
@@ -442,6 +448,20 @@ local function start(self)
     self.cache.waited = waiting(self)
     read(self); self:redraw()
   end end)
+  -- Easter egg: now and then, about every two hours when nobody needs you,
+  -- the digital rain falls for a few seconds. GADWALL_EGGS=0 turns it off.
+  if os.getenv and os.getenv("GADWALL_EGGS") == "0" then ui.eggs.off = true end
+  self:every(20, function()
+    if ui.eggs.off or wants_you(self) or math.random(360) ~= 1 then return end
+    self.cache.rain_until, self.cache.rain_seed = os.time() + 4, math.random(1000)
+  end)
+  self:every(0.15, function()
+    local c = self.cache
+    if not c.rain_until then return end
+    c.rain_tick = (c.rain_tick or 0) + 1
+    if os.time() >= c.rain_until then c.rain_until = nil end
+    self:redraw()
+  end)
   -- Spins only while Now is on screen with an agent working, so a docked one
   -- costs nothing the rest of the time.
   self:every(0.2, function()
@@ -566,6 +586,7 @@ end
 
 function Board:draw(frame)
   if not self.cache.started then start(self) end
+  if self.cache.rain_until then return ui.matrix(frame, self.cache.rain_tick or 0, self.cache.rain_seed or 1) end
   local w, h, view = frame.width, frame.height, view_of(self)
   local list, wide = cards(self), w >= 90
 
@@ -578,7 +599,7 @@ function Board:draw(frame)
     local l = STATES[id]
     -- Beside the big title: what wants you above, the rest below.
     local row = big and (id == "working" or id == "idle") and more or pills
-    if counts[l] then row[#row + 1] = { l.icon .. counts[l] .. " ", l.color, "bold" } end
+    if counts[l] then row[#row + 1] = { l.icon .. ui.say_count(counts[l]) .. " ", l.color, "bold" } end
   end
   if big then
     for n, right in ipairs{ pills, more } do
@@ -603,7 +624,8 @@ function Board:draw(frame)
   local snap = (self.cache.snaps or {})[view.id]
   if #list == 0 then
     if view.id == "now" then
-      line(frame, TOP + 1, { { "  No agents here yet." } })
+      local quiet = ui.lucky(ui.today(), 4) and ui.egg("empty", ui.today())
+      line(frame, TOP + 1, { { "  " .. (quiet or "No agents here yet.") } })
       line(frame, TOP + 2, { { "  They show up when they report.", nil, "dim" } })
     elseif self.cache.broken or not self.options.gad then
       line(frame, TOP + 1, { { "  Can't run gad.", "red", "bold" } })

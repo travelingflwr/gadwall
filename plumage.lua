@@ -13,7 +13,7 @@
 --
 -- Rex's Lua is gopher-lua (5.1). A gsub inside a ".." expression has made it
 -- panic, so gsub results go into locals here.
-local M = { version = "0.6.0" }
+local M = { version = "0.7.0" }
 
 --------------------------------------------------------------------- Rex
 
@@ -180,7 +180,7 @@ function M.counts(by_state, only)
   local out = {}
   for _, id in ipairs(only or M.order) do
     local s = M.states[id]
-    if (by_state[id] or 0) > 0 then out[#out + 1] = { s.icon .. by_state[id] .. " ", s.color, "bold" } end
+    if (by_state[id] or 0) > 0 then out[#out + 1] = { s.icon .. M.say_count(by_state[id]) .. " ", s.color, "bold" } end
   end
   return out
 end
@@ -281,7 +281,8 @@ function M.rule(frame, y, colors)
   local pieces, from = {}, 0
   for i, color in ipairs(colors) do
     local to = math.floor(frame.width * i / #colors)
-    pieces[i] = { ("─"):rep(to - from), color }
+    if color == "octarine" then pieces[i] = { ("┄"):rep(to - from), nil, "dim" } -- see M.octarine
+    else pieces[i] = { ("─"):rep(to - from), color } end
     from = to
   end
   M.line(frame, y, pieces)
@@ -380,6 +381,113 @@ function M.scroll_to(scroll, room, total, top, bottom)
   if bottom > scroll + room then scroll = bottom - room end
   if top < scroll then scroll = top end
   return math.max(0, math.min(scroll, total - room))
+end
+
+--------------------------------------------------------------------- eggs
+-- Easter eggs. Rare, quiet, and never over something that wants you: a
+-- block shows one only when nothing needs a person. M.eggs.off = true turns
+-- them all off.
+
+M.eggs = { off = false }
+
+-- What to say at a moment. Pick one with `n`: a tick, a day, a count.
+M.sayings = {
+  empty = { -- nothing on the page
+    "These aren't the droids you're looking for.",
+    "It is pitch black. You are likely to be eaten by a grue.",
+    "None more black.",
+    "Great A'Tuin swims on. Nothing else stirs.",
+  },
+  all_done = { -- every agent finished
+    "End of line.", "So long, and thanks for all the fish.", "Be well.",
+    "The Luggage has come home, on hundreds of little legs.",
+  },
+  stuck = { -- trouble that's sat a long while
+    "I'm sorry, Dave. I'm afraid I can't do that.", "Hello, Cleveland!",
+    "Crisis energy is building somewhere in New Crobuzon.",
+    "Rincewind has run away. Again.",
+  },
+  crowd = { -- a great many agents
+    "It's a UNIX system! I know this!", "The Construct Council is in session.",
+    "The Weaver approves of this web.", "Ludicrous speed.",
+  },
+  streams = { "Don't cross the streams." }, -- two agents, one file
+  start = { "Hold on to your butts.", "Wake up, Neo…", "Shall we play a game?" },
+  broke = { -- a step that failed
+    "The drummer has spontaneously combusted.",
+    "It's such a fine line between stupid and clever.",
+    "Don't look at the slake-moth. Use a mirror.",
+  },
+  ok = { -- everything checked out
+    "These go to eleven.", "Excellent.", "The octarine glows: only wizards and cats can see it.",
+  },
+}
+
+function M.egg(moment, n)
+  if M.eggs.off then return nil end
+  local list = M.sayings[moment]
+  if not list then return nil end
+  return list[math.floor(n or 0) % #list + 1]
+end
+
+-- A number from two others that looks random, the same every time.
+function M.hash(a, b)
+  local x = (math.floor(a or 0) * 7919 + math.floor(b or 0) * 104729 + 12345) % 2147483629
+  x = (x * 48271) % 2147483647
+  return x
+end
+
+-- True about once in `odds` for `n`: for "rarely", decided the same way every
+-- time for the same n, such as the day.
+function M.lucky(n, odds)
+  return not M.eggs.off and M.hash(n, odds) % odds == 0
+end
+
+-- The day, as a number, for eggs that come and go a day at a time.
+function M.today() return math.floor(os.time() / 86400) end
+
+-- Three seashells, one at a time, then back to none. How do they work?
+local SHELLS = { "      ", "🐚    ", "🐚🐚  ", "🐚🐚🐚" }
+function M.seashells(n) return SHELLS[math.floor(n / 3) % #SHELLS + 1] end
+
+-- Wizards never say the number between seven and nine: saying it calls up
+-- Bel-Shamharoth. So a count of it is written the safe way.
+function M.say_count(n)
+  if n == 8 and not M.eggs.off then return "7+1" end
+  return tostring(n)
+end
+
+-- Octarine is the eighth color of the rainbow, the color of magic. A
+-- terminal can't show it, so it's the one you can only just see.
+M.octarine = { "red", "yellow", "green", "cyan", "blue", "magenta", "octarine" }
+
+-- Digital rain over the whole frame. `tick` moves it, `seed` makes each
+-- shower its own. Draw it for a few seconds, then go back to the page.
+local RAIN = {}
+for c in ("ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789Z:.\"=*+-<>¦|"):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+  RAIN[#RAIN + 1] = c
+end
+function M.matrix(frame, tick, seed)
+  local h = frame.height
+  for y = 1, h do
+    local pieces, run, look, color = {}, "", nil, nil
+    local function flush() if run ~= "" then pieces[#pieces + 1] = { run, color, look }; run = "" end end
+    for x = 1, frame.width do
+      local speed = M.hash(x, seed) % 3 + 1
+      local len = M.hash(seed, x) % (h > 6 and 12 or 4) + 4
+      local head = (tick * speed + M.hash(x * 31, seed)) % (h + len)
+      local d = head - y
+      local ch, c, l = " ", nil, nil
+      if d >= 0 and d < len then
+        ch = RAIN[M.hash(x * h + y, math.floor(tick / 2) + seed) % #RAIN + 1]
+        if d == 0 then c, l = "white", "bold" elseif d < len / 2 then c, l = "green", "plain" else c, l = "green", "dim" end
+      end
+      if c ~= color or l ~= look then flush(); color, look = c, l end
+      run = run .. ch
+    end
+    flush()
+    M.line(frame, y, pieces)
+  end
 end
 
 return M

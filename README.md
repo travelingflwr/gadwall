@@ -182,6 +182,8 @@ related  = "RELATED"                 # numbers in this file get their tracked fo
 cadence  = { 1 = "24h", 2 = "48h", 3 = "5d", 4 = "7d" }
 ```
 
+The panel has an easter egg or two, and they stay out of the way of anything that needs you. `GADWALL_EGGS=0` in the Rex server's environment turns them off.
+
 Notes, tags, statuses and due dates are kept in `~/.local/state/gadwall/places.json` (`%LOCALAPPDATA%\gadwall` on Windows), on the machine they belong to.
 
 ## Other machines
