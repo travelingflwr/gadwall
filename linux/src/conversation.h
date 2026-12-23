@@ -12,8 +12,13 @@ namespace conversation {
 // One of Plumage's five states: blocked, trouble, done, working or idle.
 QString stateOf(const QJsonObject &agent);
 
-// The agents, what wants a person first and then the newest.
-QList<QVariantMap> agentRows(const QJsonObject &snapshot);
+// A machine's agents. The machine's id goes in their keys, and its name is
+// given only when there's more than one to tell apart.
+QList<QVariantMap> agentRows(const QJsonObject &snapshot, const QString &machine = {}, const QString &machineName = {},
+                             bool canType = true);
+
+// What wants a person first, and then the newest.
+void sortRows(QList<QVariantMap> &rows);
 
 // What an agent asks to do, or asks you, ready to show.
 QVariantMap requestCard(const QJsonObject &request);

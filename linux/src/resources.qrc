@@ -1,6 +1,11 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
+        <file alias="Act.qml">Act.qml</file>
+        <file alias="AgentTitle.qml">AgentTitle.qml</file>
+        <file alias="Devices.qml">Devices.qml</file>
+        <file alias="Plumage.qml">Plumage.qml</file>
+        <file alias="StateMark.qml">StateMark.qml</file>
         <file alias="RequestCard.qml">RequestCard.qml</file>
         <file alias="Turn.qml">Turn.qml</file>
         <file alias="gadwall.svg">../share/gadwall.svg</file>

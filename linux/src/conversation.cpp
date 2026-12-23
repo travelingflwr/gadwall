@@ -82,8 +82,7 @@ QVariantMap requestCard(const QJsonObject &request) {
     };
 }
 
-QList<QVariantMap> agentRows(const QJsonObject &snapshot) {
-    static const QStringList order{"blocked", "trouble", "done", "working", "idle"};
+QList<QVariantMap> agentRows(const QJsonObject &snapshot, const QString &machine, const QString &machineName, bool canType) {
     QHash<QString, QJsonObject> requests;
     for (const auto &value : snapshot["requests"].toArray()) {
         const QJsonObject request = value.toObject();
@@ -99,29 +98,48 @@ QList<QVariantMap> agentRows(const QJsonObject &snapshot) {
         const QString state = stateOf(agent);
         const QJsonObject request = requests.value(id);
         const bool ended = agent["state"].toString() == "ended";
-        const QString prompt = oneLine(agent["prompt"].toString());
+        const QString prompt = oneLine(agent["prompt"].toString()), name = oneLine(agent["title"].toString());
+        if (ended && prompt.isEmpty() && name.isEmpty())
+            continue; // opened and closed with nothing said
+        const QString title = !name.isEmpty() ? name : prompt;
+        // One quiet line: what it asks, what it's doing, or what you said last.
+        QString words = prompt == title ? QString() : prompt;
+        if (!request.isEmpty())
+            words = oneLine(request["label"].toString() + ": " + request["text"].toString());
+        else if (state == "working" || state == "blocked")
+            words = oneLine(agent["activity"].toString());
+        const bool inRex = agent["owned"].toBool() || !agent["rex_block"].toString().isEmpty();
+        const QString why = ended ? "ended" : !inRex ? "rex" : !canType ? "trust" : "";
         rows << QVariantMap{
-            {"key", id},
+            {"key", machine.isEmpty() ? id : machine + "/" + id},
             {"state", state},
-            {"ended", ended},
-            {"title", prompt.isEmpty() ? agent["project"].toString() : prompt},
+            {"title", title},
             {"project", agent["project"].toString()},
             {"branch", agent["branch"].toString()},
+            {"machine", machineName},
+            {"device", machine},
+            {"words", words},
             {"activity", oneLine(agent["activity"].toString())},
-            {"asks", request.isEmpty() ? QString() : oneLine(request["label"].toString() + ": " + request["text"].toString())},
             {"request", request.isEmpty() ? QVariantMap() : requestCard(request)},
             {"updated", QDateTime::fromString(agent["updated"].toString(), Qt::ISODateWithMs).toMSecsSinceEpoch()},
-            // A message is typed into the agent's pane, so it needs one.
-            {"reachable", agent["owned"].toBool() || (!ended && !agent["rex_block"].toString().isEmpty())},
+            // A message is typed into the agent's pane, so it needs one, and
+            // another machine has to have said this one may type.
+            {"reachable", why.isEmpty()},
+            {"why", why},
         };
     }
+    sortRows(rows);
+    return rows;
+}
+
+void sortRows(QList<QVariantMap> &rows) {
+    static const QStringList order{"blocked", "trouble", "done", "working", "idle"};
     std::stable_sort(rows.begin(), rows.end(), [](const QVariantMap &a, const QVariantMap &b) {
         const auto rank = [](const QVariantMap &row) { return order.indexOf(row["state"].toString()); };
         if (rank(a) != rank(b))
             return rank(a) < rank(b);
         return a["updated"].toLongLong() > b["updated"].toLongLong();
     });
-    return rows;
 }
 
 QList<QVariantMap> turnRows(const QJsonArray &turns, int first) {

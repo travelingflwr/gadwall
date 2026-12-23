@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 // What the agent wants to do, or asks you, with the answers under it. Allow
@@ -10,7 +9,6 @@ Rectangle {
     id: card
     property var request: ({})
     property var look
-    property var inkOn
     property real room: 300
 
     readonly property string id_: request.id || ""
@@ -81,28 +79,9 @@ Rectangle {
 
     readonly property color hot: request.danger ? look.states.trouble.color : look.states.blocked.color
     implicitHeight: content.implicitHeight + 28
-    radius: theme.radius
-    color: look.raised
+    radius: look.round
+    color: "transparent"
     border.color: hot
-
-    component Act: Button {
-        id: act
-        property color fill: "transparent"
-        property color ink: theme.foreground
-        focusPolicy: Qt.NoFocus
-        Material.roundedScale: theme.radius
-        Material.accent: fill
-        flat: !highlighted
-        contentItem: Label {
-            text: act.text
-            textFormat: Text.PlainText
-            font: act.font
-            color: act.ink
-            opacity: act.enabled ? 1 : 0.5
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
-    }
 
     ColumnLayout {
         id: content
@@ -112,11 +91,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Label {
-                text: card.request.danger ? card.look.states.trouble.icon : card.look.states.blocked.icon
-                color: card.hot
-                font.pixelSize: card.look.text
-            }
+            StateMark { name: card.request.danger ? "trouble" : "blocked"; color: card.hot }
             Label {
                 objectName: "requestTitle"
                 Layout.fillWidth: true
@@ -243,9 +218,9 @@ Rectangle {
                                 objectName: "option" + modelData.number
                                 Layout.fillWidth: true
                                 implicitHeight: words.implicitHeight + 14
-                                radius: theme.radius
-                                color: picked ? Qt.alpha(theme.accent, 0.2) : "transparent"
-                                border.color: picked ? theme.accent : card.look.edge
+                                radius: card.look.round
+                                color: "transparent"
+                                border.color: picked ? card.look.states.done.color : card.look.edge
                                 RowLayout {
                                     id: words
                                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 10 }
@@ -253,7 +228,7 @@ Rectangle {
                                     Label {
                                         text: option.picked ? "✓" : option.modelData.number.toLocaleString(Qt.locale(), 'f', 0)
                                         Layout.preferredWidth: 14
-                                        color: option.picked ? theme.accent : card.look.dim
+                                        color: option.picked ? card.look.states.done.color : card.look.dim
                                         font.pixelSize: card.look.small
                                     }
                                     ColumnLayout {
@@ -308,10 +283,9 @@ Rectangle {
             visible: !card.done
             Act {
                 objectName: "yes"
-                highlighted: true
+                look: card.look
                 enabled: card.request.question ? card.armed && card.answered : card.mayAllow
-                fill: card.request.danger ? card.look.states.trouble.color : theme.accent
-                ink: !enabled ? theme.foreground : card.request.danger ? card.inkOn(fill) : theme.accentForeground
+                fill: card.hot
                 text: card.request.question ? qsTr("Answer")
                     : card.confirming === "always" ? qsTr("Always Allow")
                     : card.request.danger && card.request.act ? card.request.act : qsTr("Allow")
@@ -319,6 +293,7 @@ Rectangle {
             }
             Act {
                 objectName: "always"
+                look: card.look
                 visible: !card.request.question && !!card.request.always && card.confirming === ""
                 enabled: card.mayAllow
                 text: qsTr("Always Allow…")
@@ -327,6 +302,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
             Act {
                 objectName: "no"
+                look: card.look
                 visible: !card.request.question
                 enabled: card.armed
                 text: card.confirming !== "" ? qsTr("Back") : qsTr("Deny")

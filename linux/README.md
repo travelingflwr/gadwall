@@ -5,7 +5,8 @@ Your coding agents and their conversations in a window of their own, made for
 window corners as they change.
 
 The agents are the Claude Code sessions you already have running in Rex.
-Whoever needs you is at the top. A message is typed into the agent's own tab,
+Whoever needs you is at the top, and ended sessions are folded away at the
+bottom. A message is typed into the agent's own tab,
 as if you had typed it there; nothing runs headless (`claude -p`).
 
 | Key | What it does |
@@ -16,11 +17,13 @@ as if you had typed it there; nothing runs headless (`claude -p`).
 | Ctrl+Y | Allow what it asks, or send your answer |
 | Ctrl+D | Deny it |
 | Ctrl+1 to Ctrl+9 | Pick an answer to its question |
+| Ctrl+E | Show or hide ended sessions |
+| Ctrl+P | Devices |
 | F1 | Show the shortcuts |
 | Ctrl+Q | Quit |
 
-It reads from [agentpad](https://github.com/travelingflwr/agentpad)'s bridge,
-on this computer only. If the bridge isn't running, the window offers to start
+It reads from [agentpad](https://github.com/travelingflwr/agentpad)'s bridge.
+If the bridge isn't running, the window offers to start
 it (`agentpad serve install`). Sessions show up once agentpad's hooks are
 installed (`agentpad install`).
 
@@ -31,7 +34,25 @@ whichever you answer first counts. A question from Claude comes here while
 you're looking at this window, and goes back to Rex a few seconds after you
 look away. An answer in your own words still has to be typed in Rex.
 
-Not here yet: starting a thread, and pairing devices (`agentpad serve pair`).
+## Several computers
+
+Devices (Ctrl+P) works in both directions:
+
+- **Follow another computer.** Run `agentpad serve pair` there and paste the
+  link it prints. Its agents join the list, marked with its name. You can read,
+  answer and stop them; to send messages too, run `agentpad serve trust ID`
+  there, with the ID that Devices shows. The key to it is kept in
+  `~/.local/state/gadwall/machines.json`, readable only by you, and is only
+  ever sent over HTTPS or Tailscale.
+- **Let a device reach this one.** It shows a code to scan or a link to copy,
+  who is paired, and who may type. The iPhone app keeps one computer at a time.
+
+Not here yet: starting a thread.
+
+## Look
+
+It follows [Plumage](https://github.com/travelingflwr/plumage)'s STYLE.md. The
+rules are in `src/Plumage.qml`: the states and their colors, the text, the edges.
 
 ## Building
 

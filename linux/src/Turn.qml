@@ -31,8 +31,8 @@ Item {
                 y: 4
                 width: Math.min(parent.width * 0.85, words.implicitWidth + 28)
                 height: words.height + 20
-                radius: theme.radius
-                color: turn.look.raised
+                radius: turn.look.round
+                color: "transparent"
                 border.color: turn.look.edge
                 TextEdit {
                     id: words
@@ -59,8 +59,8 @@ Item {
         TextEdit {
             id: said
             objectName: "claudeText"
-            readonly property color linkColor: theme.colors.blue || theme.accent
-            readonly property color codeColor: theme.colors.cyan || theme.foreground
+            readonly property color linkColor: theme.accent
+            readonly property color codeColor: theme.foreground
             function dress() { dresser.dress(textDocument, linkColor, codeColor) }
             Component.onCompleted: dress()
             onLinkColorChanged: Qt.callLater(dress)
@@ -104,9 +104,10 @@ Item {
                     color: turn.look.dim
                     font.pixelSize: turn.look.small
                 }
+                StateMark { visible: turn.row.failed > 0; name: "trouble"; color: turn.look.states.trouble.color; implicitWidth: 10; implicitHeight: 10 }
                 Label {
                     visible: turn.row.failed > 0
-                    text: "✘ " + turn.row.failed.toLocaleString(Qt.locale(), 'f', 0)
+                    text: turn.row.failed.toLocaleString(Qt.locale(), 'f', 0)
                     textFormat: Text.PlainText
                     color: turn.look.states.trouble.color
                     font.pixelSize: turn.look.small

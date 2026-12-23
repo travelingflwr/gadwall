@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QFileSystemWatcher>
-#include <QHash>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QObject>
@@ -12,17 +11,25 @@
 
 #include "rowsmodel.h"
 
+class Machine;
 class QNetworkReply;
 
-// Talks to agentpad's bridge on this machine: the agents as they change, the
-// selected one's conversation, and messages to it. The bridge writes where it
-// listens to serve.json and a token only this user can read beside it.
+// The agents of every computer this one follows, the selected one's
+// conversation, and messages and answers to it. This computer's bridge
+// (agentpad) writes where it listens to serve.json, and a token only this
+// user can read beside it; the others were paired with a link.
 class Backend : public QObject {
     Q_OBJECT
-    // "off" (no bridge), "connecting" or "on".
+    // This computer's bridge: "off", "connecting" or "on".
     Q_PROPERTY(QString link READ link NOTIFY linkChanged)
+    // Whether any bridge answers, so there is something to show.
+    Q_PROPERTY(bool ready READ ready NOTIFY linkChanged)
     Q_PROPERTY(RowsModel *agents READ agents CONSTANT)
     Q_PROPERTY(RowsModel *turns READ turns CONSTANT)
+    // How many agents are in each state.
+    Q_PROPERTY(QVariantMap counts READ counts NOTIFY countsChanged)
+    // Ended sessions are folded away unless asked for.
+    Q_PROPERTY(bool showEnded READ showEnded WRITE setShowEnded NOTIFY countsChanged)
     Q_PROPERTY(QString selected READ selected NOTIFY currentChanged)
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
@@ -35,25 +42,45 @@ class Backend : public QObject {
     // What went wrong last, in the bridge's or the system's own words.
     Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
 
+    // The other computers this one follows.
+    Q_PROPERTY(QVariantList machines READ machines NOTIFY machinesChanged)
+    // The devices that may reach this computer's agents, the code that pairs
+    // another (with its "qr" rows and "link"), and what went wrong with any
+    // of it.
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
+    Q_PROPERTY(QVariantMap pairing READ pairing NOTIFY devicesChanged)
+    Q_PROPERTY(QString devicesProblem READ devicesProblem NOTIFY devicesChanged)
+    Q_PROPERTY(bool joining READ joining NOTIFY devicesChanged)
+
 public:
-    // Tests pass their own state directory and agentpad.
+    // Tests pass their own state directory, which then also holds the list of
+    // machines, and their own agentpad.
     explicit Backend(const QString &stateDirectory = {}, const QString &agentpad = {}, QObject *parent = nullptr);
     ~Backend() override;
 
-    QString link() const { return m_link; }
+    QString link() const;
+    bool ready() const;
     RowsModel *agents() { return &m_agents; }
     RowsModel *turns() { return &m_turns; }
+    QVariantMap counts() const { return m_counts; }
+    bool showEnded() const { return m_showEnded; }
+    void setShowEnded(bool show);
     QString selected() const { return m_selected; }
     QVariantMap current() const { return m_current; }
     bool loading() const { return m_loading; }
     bool sending() const { return m_sending; }
     bool starting() const { return m_starting.state() != QProcess::NotRunning; }
-    bool looking() const { return m_looking_at; }
+    bool looking() const { return m_isLooking; }
     void setLooking(bool looking);
     QString answering() const { return m_answering; }
     QString problem() const { return m_problem; }
+    QVariantList machines() const;
+    QVariantList devices() const { return m_devices; }
+    QVariantMap pairing() const { return m_pairing; }
+    QString devicesProblem() const { return m_devicesProblem; }
+    bool joining() const { return m_joining; }
 
-    Q_INVOKABLE void select(const QString &id);
+    Q_INVOKABLE void select(const QString &key);
     Q_INVOKABLE void step(int by);
     Q_INVOKABLE void send(const QString &text);
     Q_INVOKABLE void stop();
@@ -62,47 +89,60 @@ public:
     Q_INVOKABLE void answer(const QString &request, const QString &decision, bool confirmed,
                             const QVariantMap &answers = {});
     Q_INVOKABLE void startBridge();
-    Q_INVOKABLE void dismissProblem() { setProblem({}); }
+
+    Q_INVOKABLE void loadDevices();
+    Q_INVOKABLE void startPairing();
+    Q_INVOKABLE void stopPairing();
+    Q_INVOKABLE void trust(const QString &device, bool canType);
+    Q_INVOKABLE void unpair(const QString &device);
+    // Follows another computer, from the link its `agentpad serve pair` prints.
+    Q_INVOKABLE void join(const QString &link);
+    Q_INVOKABLE void leave(const QString &machine);
 
 signals:
     void linkChanged();
+    void countsChanged();
     void currentChanged();
     void loadingChanged();
     void sendingChanged();
     void startingChanged();
-    void problemChanged();
     void lookingChanged();
     void answeringChanged();
+    void problemChanged();
+    void machinesChanged();
+    void devicesChanged();
     // The message reached the agent, so its draft can go.
-    void sent(const QString &id, const QString &text);
+    void sent(const QString &key, const QString &text);
 
 private:
     void look();
-    void connectToBridge();
-    void readEvents();
-    void take(const QJsonObject &snapshot);
+    Machine *add(const QString &id);
+    Machine *machineOf(const QString &key) const;
+    static QString sessionOf(const QString &key);
+    void loadMachines();
+    void saveMachines();
+    void rebuild();
     void fetchTurns();
-    void setLink(const QString &link);
-    void setProblem(const QString &problem);
-    void setLoading(bool loading);
-    QNetworkRequest request(const QString &path) const;
     void tellLooking();
+    void takeDevices(QNetworkReply *reply);
+    void setProblem(const QString &problem);
+    void setDevicesProblem(const QString &problem);
+    void setLoading(bool loading);
     void setAnswering(const QString &request);
-    QNetworkReply *post(const QString &path, const QJsonObject &body);
-    static QString problemOf(QNetworkReply *reply, const QByteArray &body);
 
-    QString m_directory, m_agentpad;
+    QString m_directory, m_machinesFile, m_agentpad;
+    QString m_ownAddress; // what another computer calls this one's bridge
     QFileSystemWatcher m_watcher;
-    QTimer m_looking, m_settle;
+    QTimer m_finding, m_settle, m_pairingCheck;
     QNetworkAccessManager m_network;
-    QPointer<QNetworkReply> m_events, m_fetch;
-    QByteArray m_buffer, m_token;
-    int m_port = 0;
+    QList<Machine *> m_machines; // this computer first
+    QPointer<QNetworkReply> m_fetch;
 
-    QString m_link = "off", m_selected, m_problem;
+    QString m_selected, m_problem, m_answering, m_devicesProblem, m_wasLink = "off";
     RowsModel m_agents, m_turns;
-    QVariantMap m_current;
-    QString m_answering;
-    bool m_loading = false, m_sending = false, m_looking_at = false;
+    QVariantMap m_current, m_counts, m_pairing;
+    QVariantList m_devices, m_wasMachines;
+    bool m_loading = false, m_sending = false, m_isLooking = false, m_showEnded = false, m_joining = false;
+    bool m_wasReady = false;
     QProcess m_starting;
 };

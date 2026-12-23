@@ -177,6 +177,7 @@ public:
     QByteArray answer = R"({"ok":true})";
     int code = 200;
     QStringList requests; // "METHOD path body"
+    QMap<QString, QByteArray> says; // by "METHOD path", for anything else
     QByteArray token = "secret";
     QPointer<QTcpSocket> stream;
 
@@ -221,9 +222,13 @@ private:
         buffer.clear();
         const QList<QByteArray> first = head.left(head.indexOf('\r')).split(' ');
         requests << QString::fromUtf8(first[0] + " " + first[1] + " " + body).trimmed();
-        if (!head.contains("Bearer " + token)) {
+        if (const QString what = QString::fromUtf8(first[0] + " " + first[1]); what == "POST /v1/pair") {
+            reply(socket, says.contains(what) ? 200 : 401, says.value(what, R"({"error":"That code has expired"})"));
+        } else if (says.contains(what) && head.contains("Bearer " + token)) {
+            reply(socket, 200, says[what]);
+        } else if (!head.contains("Bearer " + token)) {
             reply(socket, 401, R"({"error":"not paired"})");
-        } else if (first[1] == "/v1/events?answers=1") {
+        } else if (first[1].startsWith("/v1/events")) {
             stream = socket;
             socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n");
             push(snapshot);
@@ -261,7 +266,8 @@ private slots:
 
     void whoNeedsYouComesFirst() {
         const auto snapshot = QJsonDocument::fromJson(R"({"agents":[
-            {"session_id":"ended","state":"ended","project":"p","updated":"2026-01-01T12:00:00Z"},
+            {"session_id":"empty","state":"ended","project":"p"},
+            {"session_id":"ended","state":"ended","project":"p","title":"Old","prompt":"x","updated":"2026-01-01T12:00:00Z"},
             {"session_id":"working","state":"working","project":"p","updated":"2026-01-01T12:00:00Z"},
             {"session_id":"old","state":"idle","project":"p","updated":"2026-01-01T09:00:00Z"},
             {"session_id":"new","state":"idle","project":"p","updated":"2026-01-01T10:00:00Z"},
@@ -270,8 +276,10 @@ private slots:
         ],"requests":[{"session_id":"asks","label":"Wants to run","text":"make  test"}]})").object();
         const auto rows = conversation::agentRows(snapshot);
         QCOMPARE(keysOf(rows), QStringList({"asks", "broke", "new", "old", "working", "ended"}));
-        QCOMPARE(rows[0]["asks"].toString(), QString("Wants to run: make test"));
-        QCOMPARE(rows[0]["title"].toString(), QString("p"));
+        QCOMPARE(rows[0]["words"].toString(), QString("Wants to run: make test"));
+        QCOMPARE(rows[0]["title"].toString(), QString());
+        QCOMPARE(rows[5]["title"].toString(), QString("Old"));
+        QCOMPARE(rows[5]["words"].toString(), QString("x"));
         QVERIFY(rows[0]["reachable"].toBool());
         QVERIFY(!rows[1]["reachable"].toBool());
     }
@@ -296,6 +304,111 @@ private slots:
         QVERIFY(card["question"].toBool());
         const auto second = card["questions"].toList()[1].toMap();
         QCOMPARE(second["options"].toList()[0].toMap()["number"].toInt(), 3);
+    }
+
+    void endedSessionsAreFoldedAway() {
+        FakeBridge bridge;
+        bridge.snapshot = R"({"agents":[{"session_id":"a","state":"idle","prompt":"A","rex_block":"b"},{"session_id":"z","state":"ended","prompt":"Z"}]})";
+        bridge.announce();
+        Backend backend(bridge.dir.path(), "/nonexistent");
+        QTRY_COMPARE(backend.link(), QString("on"));
+        QCOMPARE(keysOf(backend.agents()->rows()), QStringList("a"));
+        QCOMPARE(backend.counts()["idle"].toInt(), 1);
+        backend.setShowEnded(true);
+        QCOMPARE(keysOf(backend.agents()->rows()), QStringList({"a", "z"}));
+        backend.setShowEnded(false);
+        // The one you're reading stays when it ends.
+        bridge.push(R"({"agents":[{"session_id":"a","state":"ended","prompt":"A"},{"session_id":"z","state":"ended","prompt":"Z"}]})");
+        QTRY_COMPARE(backend.counts()["idle"].toInt(), 2);
+        QCOMPARE(keysOf(backend.agents()->rows()), QStringList("a"));
+        QCOMPARE(backend.current()["why"].toString(), QString("ended"));
+    }
+
+    void anotherComputersAgentsJoinTheList() {
+        FakeBridge here, there;
+        here.snapshot = R"({"host":"here","agents":[{"session_id":"a","state":"idle","prompt":"A","rex_block":"b"}]})";
+        there.token = "theirs";
+        there.snapshot = R"({"host":"nova","agents":[{"session_id":"a","state":"waiting","prompt":"B","rex_block":"b"}],
+            "requests":[{"id":"q","session_id":"a","kind":"command","title":"Run"}]})";
+        here.announce();
+        const QString link = QString("nod://pair?h=127.0.0.1&p=%1&c=code%2B1&n=nova").arg(there.server.serverPort());
+        QString key;
+        {
+            Backend backend(here.dir.path(), "/nonexistent");
+            QTRY_COMPARE(backend.link(), QString("on"));
+            backend.join("https://example.com");
+            QVERIFY(backend.devicesProblem().contains("nod://pair"));
+            backend.join("nod://pair?h=203.0.113.9&p=7391&c=x"); // a token in the clear
+            QVERIFY(!backend.devicesProblem().isEmpty());
+            QVERIFY(!backend.joining());
+            backend.join(link);
+            QTRY_COMPARE(backend.devicesProblem(), QString("That code has expired"));
+            there.says["POST /v1/pair"] = R"({"device_id":"d1","token":"theirs","host":"nova"})";
+            there.says["GET /v1/me"] = R"({"can_type":false})";
+            backend.join(link);
+            QTRY_COMPARE(backend.agents()->rows().size(), 2);
+            QVERIFY(there.requests.filter("POST /v1/pair").last().contains(R"("code":"code+1")"));
+
+            const QVariantMap theirs = backend.agents()->rows()[0]; // it wants you, so it's first
+            key = theirs["key"].toString();
+            QCOMPARE(key, QString("d1/a"));
+            QCOMPARE(theirs["machine"].toString(), QString("nova"));
+            QCOMPARE(theirs["why"].toString(), QString("trust"));
+            backend.select(key);
+            QTRY_VERIFY(there.requests.contains("GET /v1/agents/a"));
+            backend.answer("q", "allow", false);
+            QTRY_VERIFY(!there.requests.filter("POST /v1/requests/q/answer").isEmpty());
+            QVERIFY(here.requests.filter("POST").isEmpty());
+
+            // Allowed on the other computer while you were away from here.
+            there.says["GET /v1/me"] = R"({"can_type":true})";
+            backend.setLooking(true);
+            QTRY_VERIFY(backend.current()["reachable"].toBool());
+            backend.send("hi");
+            QTRY_VERIFY(there.requests.contains(R"(POST /v1/agents/a/send {"text":"hi"})"));
+
+            const QFileInfo saved(here.dir.filePath("machines.json"));
+            QCOMPARE(saved.permissions() & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther), QFile::Permissions());
+        }
+        // Remembered, and still readable while it's away.
+        Backend backend(here.dir.path(), "/nonexistent");
+        QTRY_COMPARE(backend.agents()->rows().size(), 2);
+        backend.select(key);
+        there.stream->disconnectFromHost();
+        QTRY_COMPARE(backend.current()["why"].toString(), QString("away"));
+        QCOMPARE(backend.selected(), key);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.agents()->rows().size(), 2, 6000); // and it comes back
+        backend.leave("d1");
+        QTRY_VERIFY(!there.requests.filter("DELETE /v1/devices/self").isEmpty());
+        QCOMPARE(keysOf(backend.agents()->rows()), QStringList("a"));
+        QVERIFY(backend.machines().isEmpty());
+        QFile file(here.dir.filePath("machines.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(!file.readAll().contains("theirs"));
+    }
+
+    void devicesArePairedAndUnpaired() {
+        FakeBridge bridge;
+        bridge.snapshot = twoAgents;
+        bridge.announce();
+        Backend backend(bridge.dir.path(), "/nonexistent");
+        QTRY_COMPARE(backend.link(), QString("on"));
+        bridge.says["GET /v1/devices"] = R"({"devices":[]})";
+        bridge.says["POST /v1/pairing"] = R"({"link":"nod://pair?c=1","qr":["10","01"]})";
+        backend.loadDevices();
+        backend.startPairing();
+        QTRY_COMPARE(backend.pairing()["link"].toString(), QString("nod://pair?c=1"));
+        // The code goes once it has been used.
+        bridge.says["GET /v1/devices"] = R"({"devices":[{"id":"p","name":"iPhone","can_type":false}]})";
+        QTRY_COMPARE(backend.devices().size(), 1);
+        QVERIFY(backend.pairing().isEmpty());
+        bridge.says["POST /v1/devices/p/trust"] = R"({"devices":[{"id":"p","name":"iPhone","can_type":true}]})";
+        backend.trust("p", true);
+        QTRY_VERIFY(backend.devices()[0].toMap()["can_type"].toBool());
+        QVERIFY(bridge.requests.contains(R"(POST /v1/devices/p/trust {"can_type":true})"));
+        bridge.says["DELETE /v1/devices/p"] = R"({"devices":[]})";
+        backend.unpair("p");
+        QTRY_VERIFY(backend.devices().isEmpty());
     }
 
     void theBridgeHearsWhereYouLook() {
@@ -773,6 +886,13 @@ private slots:
         QCOMPARE(item(window->contentItem(), "stepsText")->property("text").toString(), QString("2 steps · Run tests"));
         QCOMPARE(item(window->contentItem(), "youText")->property("text").toString(), QString("Hello"));
 
+        // The age stays on its card however long the title is.
+        bridge.push(QByteArray(twoAgents).replace("First thing", QByteArray(150, 'w')));
+        QTRY_VERIFY(backend.current()["title"].toString().startsWith("www"));
+        auto *card = item(window->contentItem(), "card-a");
+        auto *age = item(card, "cardAge");
+        QTRY_VERIFY(age->mapToItem(card, QPointF(age->width(), 0)).x() <= card->width() - 8);
+
         // Each agent keeps its own draft.
         auto *composer = item(window->contentItem(), "composer");
         QVERIFY(composer);
@@ -801,6 +921,12 @@ private slots:
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(item(window->contentItem(), "status")->property("text").toString(), QString("That session has ended"));
         QCOMPARE(composer->property("text").toString(), QString("one"));
+
+        auto *devices = window->findChild<QObject *>("devices");
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(devices->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!devices->property("visible").toBool());
 
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, Qt::Key_F1);

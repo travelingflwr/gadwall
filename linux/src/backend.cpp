@@ -7,61 +7,101 @@
 #include <QJsonDocument>
 #include <QNetworkProxy>
 #include <QNetworkReply>
+#include <QSaveFile>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QUrl>
+#include <QUrlQuery>
+#include <algorithm>
 #include <signal.h>
 
 #include "conversation.h"
-
-// A snapshot of every agent is well under this; more means it isn't one.
-static constexpr qsizetype maxEvent = 32 * 1024 * 1024;
+#include "machine.h"
 
 Backend::Backend(const QString &stateDirectory, const QString &agentpad, QObject *parent)
-    : QObject(parent), m_directory(stateDirectory), m_agentpad(agentpad) {
-    if (m_directory.isEmpty())
-        m_directory = qEnvironmentVariable("XDG_STATE_HOME", QDir::homePath() + "/.local/state") + "/agentpad";
+    : QObject(parent), m_directory(stateDirectory), m_machinesFile(stateDirectory + "/machines.json"), m_agentpad(agentpad) {
+    if (m_directory.isEmpty()) {
+        const QString state = qEnvironmentVariable("XDG_STATE_HOME", QDir::homePath() + "/.local/state");
+        m_directory = state + "/agentpad";
+        m_machinesFile = state + "/gadwall/machines.json";
+    }
     if (m_agentpad.isEmpty())
         m_agentpad = QStandardPaths::findExecutable("agentpad");
     if (m_agentpad.isEmpty())
         m_agentpad = QStandardPaths::findExecutable("agentpad", {QDir::homePath() + "/.local/bin"});
     m_network.setProxy(QNetworkProxy::NoProxy);
 
-    m_looking.setSingleShot(true);
-    connect(&m_looking, &QTimer::timeout, this, &Backend::look);
+    m_finding.setSingleShot(true);
+    connect(&m_finding, &QTimer::timeout, this, &Backend::look);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] {
-        if (m_link == "off")
-            m_looking.start(200);
+        if (link() == "off")
+            m_finding.start(200);
     });
     // The transcript is written a moment after the event about it.
     m_settle.setSingleShot(true);
     m_settle.setInterval(700);
     connect(&m_settle, &QTimer::timeout, this, &Backend::fetchTurns);
+    // The bridge doesn't announce a new device, so ask while a code is up.
+    m_pairingCheck.setInterval(2000);
+    connect(&m_pairingCheck, &QTimer::timeout, this, &Backend::loadDevices);
 
     connect(&m_starting, &QProcess::stateChanged, this, &Backend::startingChanged);
     connect(&m_starting, &QProcess::finished, this, [this](int code) {
         if (code != 0)
             setProblem(QString::fromUtf8(m_starting.readAllStandardError()).trimmed());
         else
-            m_looking.start(200);
+            m_finding.start(200);
     });
     connect(&m_starting, &QProcess::errorOccurred, this, [this] { setProblem(m_starting.errorString()); });
+
+    // A bridge can be gone for a moment, as when an update restarts it, or
+    // for good: look() decides, and the watcher takes over from there.
+    connect(add({}), &Machine::lost, this, [this] { m_finding.start(1000); });
+    loadMachines();
     look();
 }
 
 Backend::~Backend() {
     m_starting.disconnect(this);
-    for (QNetworkReply *reply : {m_events.data(), m_fetch.data()}) {
-        if (reply) {
-            reply->disconnect(this);
-            reply->abort();
-        }
-    }
+    if (m_fetch)
+        m_fetch->disconnect(this);
+    for (Machine *machine : std::as_const(m_machines))
+        machine->disconnect(this);
+    qDeleteAll(m_machines);
 }
 
-// look finds the bridge, or waits for one: the watcher sees serve.json
-// arrive. Until its directory exists, the nearest one that does is watched.
+Machine *Backend::add(const QString &id) {
+    auto *machine = new Machine(&m_network, id);
+    m_machines << machine;
+    connect(machine, &Machine::changed, this, &Backend::rebuild);
+    return machine;
+}
+
+// An agent's key is its session, after its machine when that's another one.
+Machine *Backend::machineOf(const QString &key) const {
+    const QString id = key.contains('/') ? key.section('/', 0, 0) : QString();
+    for (Machine *machine : m_machines)
+        if (machine->id() == id)
+            return machine;
+    return nullptr;
+}
+
+QString Backend::sessionOf(const QString &key) { return QUrl::toPercentEncoding(key.section('/', -1)); }
+
+QString Backend::link() const {
+    static const QStringList names{"off", "connecting", "on"};
+    return names[m_machines.first()->link()];
+}
+
+bool Backend::ready() const {
+    return std::any_of(m_machines.begin(), m_machines.end(), [](Machine *m) { return m->link() == Machine::On; });
+}
+
+// look finds this computer's bridge, or waits for one: the watcher sees
+// serve.json arrive. Until its directory exists, the nearest one that does
+// is watched.
 void Backend::look() {
-    if (m_events)
+    if (link() != "off")
         return;
     QDir directory(m_directory);
     while (!directory.exists() && directory.path() != directory.rootPath())
@@ -73,73 +113,68 @@ void Backend::look() {
     }
 
     QFile info(m_directory + "/serve.json"), token(m_directory + "/local-token");
-    if (!info.open(QIODevice::ReadOnly) || !token.open(QIODevice::ReadOnly)) {
-        setLink("off");
+    if (!info.open(QIODevice::ReadOnly) || !token.open(QIODevice::ReadOnly))
         return;
-    }
     const QJsonObject bridge = QJsonDocument::fromJson(info.readAll()).object();
-    const int pid = bridge["pid"].toInt();
-    m_port = bridge["port"].toInt();
-    m_token = token.readAll().trimmed();
+    const int pid = bridge["pid"].toInt(), port = bridge["port"].toInt();
+    const QByteArray secret = token.readAll().trimmed();
     // A bridge that was killed leaves its file behind, and its port to anyone.
-    if (pid <= 0 || ::kill(pid, 0) != 0 || m_port <= 0 || m_port > 65535 || m_token.isEmpty()) {
-        setLink("off");
+    if (pid <= 0 || ::kill(pid, 0) != 0 || port <= 0 || port > 65535 || secret.isEmpty())
         return;
-    }
-    connectToBridge();
+    m_ownAddress = bridge["tls_host"].toString();
+    m_machines.first()->follow(QUrl(QString("http://127.0.0.1:%1").arg(port)), secret);
 }
 
-QNetworkRequest Backend::request(const QString &path) const {
-    QNetworkRequest request(QUrl(QString("http://127.0.0.1:%1%2").arg(m_port).arg(path)));
-    request.setRawHeader("Authorization", "Bearer " + m_token);
-    // The token goes to the bridge and nowhere it might point.
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    return request;
-}
+// rebuild puts every machine's agents in one list.
+void Backend::rebuild() {
+    QList<QVariantMap> all;
+    for (Machine *machine : std::as_const(m_machines))
+        if (machine->link() == Machine::On)
+            all << conversation::agentRows(machine->snapshot(), machine->id(), m_machines.size() > 1 ? machine->name() : QString(),
+                                           machine->canType());
+    conversation::sortRows(all);
 
-void Backend::connectToBridge() {
-    setLink("connecting");
-    m_buffer.clear();
-    m_events = m_network.get(request("/v1/events?answers=1"));
-    connect(m_events, &QNetworkReply::readyRead, this, &Backend::readEvents);
-    connect(m_events, &QNetworkReply::finished, this, [this, reply = m_events.data()] {
-        reply->deleteLater();
-        m_events = nullptr;
-        setLink("off");
-        // Gone for a moment (an update restarting it) or for good: look()
-        // decides, and the watcher takes over from there.
-        m_looking.start(1000);
-    });
-}
-
-void Backend::readEvents() {
-    if (m_events->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
-        return;
-    m_buffer += m_events->readAll();
-    qsizetype end;
-    while ((end = m_buffer.indexOf("\n\n")) >= 0) {
-        const QByteArray event = m_buffer.left(end);
-        m_buffer.remove(0, end + 2);
-        if (!event.startsWith("event: state\ndata: "))
-            continue;
-        const QJsonDocument snapshot = QJsonDocument::fromJson(event.mid(19));
-        if (snapshot.isObject()) {
-            setLink("on");
-            take(snapshot.object());
-        }
-    }
-    if (m_buffer.size() > maxEvent)
-        m_events->abort();
-}
-
-void Backend::take(const QJsonObject &snapshot) {
-    m_agents.setRows(conversation::agentRows(snapshot));
-    QVariantMap now;
-    for (const auto &row : m_agents.rows())
-        if (row["key"].toString() == m_selected)
+    QVariantMap counts, now;
+    QList<QVariantMap> shown;
+    for (const auto &row : std::as_const(all)) {
+        const QString state = row["state"].toString();
+        counts[state] = counts[state].toInt() + 1;
+        const bool selected = row["key"].toString() == m_selected;
+        if (selected)
             now = row;
-    if (now.isEmpty()) {
-        select(m_agents.rows().isEmpty() ? QString() : m_agents.rows().first()["key"].toString());
+        if (state != "idle" || m_showEnded || selected)
+            shown << row;
+    }
+    m_agents.setRows(shown);
+    if (counts != m_counts) {
+        m_counts = counts;
+        emit countsChanged();
+    }
+
+    if (link() != m_wasLink || ready() != m_wasReady) {
+        const bool found = link() == "on" && m_wasLink != "on";
+        m_wasLink = link();
+        m_wasReady = ready();
+        emit linkChanged();
+        if (found)
+            tellLooking();
+        if (!m_wasReady)
+            setAnswering({});
+    }
+    if (const QVariantList list = machines(); list != m_wasMachines) {
+        m_wasMachines = list;
+        emit machinesChanged();
+    }
+
+    Machine *machine = machineOf(m_selected);
+    if (now.isEmpty() && !m_selected.isEmpty() && machine && machine->link() != Machine::On) {
+        // Its machine is away: what was said stays readable.
+        now = m_current;
+        now["reachable"] = false;
+        now["why"] = "away";
+        now["request"] = QVariantMap();
+    } else if (now.isEmpty()) {
+        select(shown.isEmpty() ? QString() : shown.first()["key"].toString());
         return;
     }
     if (now != m_current) {
@@ -150,18 +185,26 @@ void Backend::take(const QJsonObject &snapshot) {
     }
 }
 
-void Backend::select(const QString &id) {
-    if (id == m_selected)
+void Backend::setShowEnded(bool show) {
+    if (m_showEnded == show)
         return;
-    m_selected = id;
+    m_showEnded = show;
+    emit countsChanged();
+    rebuild();
+}
+
+void Backend::select(const QString &key) {
+    if (key == m_selected)
+        return;
+    m_selected = key;
     m_current.clear();
     for (const auto &row : m_agents.rows())
-        if (row["key"].toString() == id)
+        if (row["key"].toString() == key)
             m_current = row;
     m_turns.setRows({});
     setProblem({});
     emit currentChanged();
-    setLoading(!id.isEmpty());
+    setLoading(!key.isEmpty());
     fetchTurns();
 }
 
@@ -183,16 +226,17 @@ void Backend::fetchTurns() {
         m_fetch->deleteLater();
         m_fetch = nullptr;
     }
-    if (m_selected.isEmpty() || m_link != "on")
+    Machine *machine = machineOf(m_selected);
+    if (m_selected.isEmpty() || !machine || machine->link() != Machine::On)
         return;
-    m_fetch = m_network.get(request("/v1/agents/" + QUrl::toPercentEncoding(m_selected) + "?whole=1"));
+    m_fetch = machine->get("/v1/agents/" + sessionOf(m_selected) + (machine->local() ? "?whole=1" : ""));
     connect(m_fetch, &QNetworkReply::finished, this, [this, reply = m_fetch.data()] {
         reply->deleteLater();
         m_fetch = nullptr;
         setLoading(false);
         const QByteArray body = reply->readAll();
         if (reply->error() != QNetworkReply::NoError) {
-            setProblem(problemOf(reply, body));
+            setProblem(Machine::problemOf(reply, body));
             return;
         }
         const QJsonObject answer = QJsonDocument::fromJson(body).object();
@@ -200,87 +244,77 @@ void Backend::fetchTurns() {
     });
 }
 
-QNetworkReply *Backend::post(const QString &path, const QJsonObject &body) {
-    QNetworkRequest to = request(path);
-    to.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    to.setTransferTimeout(30000);
-    return m_network.post(to, QJsonDocument(body).toJson(QJsonDocument::Compact));
-}
-
 void Backend::send(const QString &text) {
-    if (m_sending || m_selected.isEmpty() || text.trimmed().isEmpty() || m_link != "on")
+    Machine *machine = machineOf(m_selected);
+    if (m_sending || m_selected.isEmpty() || text.trimmed().isEmpty() || !machine || machine->link() != Machine::On)
         return;
     m_sending = true;
     emit sendingChanged();
     setProblem({});
-    QNetworkReply *reply = post("/v1/agents/" + QUrl::toPercentEncoding(m_selected) + "/send", {{"text", text}});
-    connect(reply, &QNetworkReply::finished, this, [this, reply, text, id = m_selected] {
+    QNetworkReply *reply = machine->send("POST", "/v1/agents/" + sessionOf(m_selected) + "/send", {{"text", text}});
+    connect(reply, &QNetworkReply::finished, this, [this, reply, text, key = m_selected] {
         reply->deleteLater();
         m_sending = false;
         emit sendingChanged();
         const QByteArray body = reply->readAll();
         if (reply->error() != QNetworkReply::NoError) {
-            setProblem(problemOf(reply, body));
+            setProblem(Machine::problemOf(reply, body));
             return;
         }
-        emit sent(id, text);
+        emit sent(key, text);
         m_settle.start();
     });
 }
 
 void Backend::stop() {
-    if (m_current["state"].toString() != "working" || m_link != "on")
+    Machine *machine = machineOf(m_selected);
+    if (m_current["state"].toString() != "working" || !machine || machine->link() != Machine::On)
         return;
-    QNetworkReply *reply = post("/v1/agents/" + QUrl::toPercentEncoding(m_selected) + "/interrupt", {});
+    QNetworkReply *reply = machine->send("POST", "/v1/agents/" + sessionOf(m_selected) + "/interrupt");
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError)
-            setProblem(problemOf(reply, reply->readAll()));
+            setProblem(Machine::problemOf(reply, reply->readAll()));
     });
 }
 
 void Backend::answer(const QString &id, const QString &decision, bool confirmed, const QVariantMap &answers) {
-    if (id.isEmpty() || id == m_answering || m_link != "on")
+    Machine *machine = machineOf(m_selected);
+    if (id.isEmpty() || id == m_answering || !machine || machine->link() != Machine::On)
         return;
     setAnswering(id);
     setProblem({});
     QJsonObject body{{"decision", decision}, {"confirm", confirmed}};
     if (!answers.isEmpty())
         body["answers"] = QJsonObject::fromVariantMap(answers);
-    QNetworkReply *reply = post("/v1/requests/" + QUrl::toPercentEncoding(id) + "/answer", body);
+    QNetworkReply *reply = machine->send("POST", "/v1/requests/" + QUrl::toPercentEncoding(id) + "/answer", body);
     connect(reply, &QNetworkReply::finished, this, [this, reply, id] {
         reply->deleteLater();
         if (reply->error() == QNetworkReply::NoError)
             return; // it stays answered until the bridge takes it off the list
-        setProblem(problemOf(reply, reply->readAll()));
+        setProblem(Machine::problemOf(reply, reply->readAll()));
         if (m_answering == id)
             setAnswering({});
     });
 }
 
-void Backend::setAnswering(const QString &request) {
-    if (m_answering == request)
-        return;
-    m_answering = request;
-    emit answeringChanged();
-}
-
 void Backend::setLooking(bool looking) {
-    if (m_looking_at == looking)
+    if (m_isLooking == looking)
         return;
-    m_looking_at = looking;
+    m_isLooking = looking;
     emit lookingChanged();
     tellLooking();
+    // You may have been away letting this computer type on another.
+    if (looking)
+        for (Machine *machine : std::as_const(m_machines))
+            machine->askWhoIAm();
 }
 
 void Backend::tellLooking() {
-    if (m_link != "on")
+    if (link() != "on")
         return;
-    QNetworkRequest to = request("/v1/looking");
-    to.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    to.setTransferTimeout(5000);
     // An older bridge doesn't know this; questions then stay in the terminal.
-    QNetworkReply *reply = m_network.put(to, m_looking_at ? R"({"looking":true})" : R"({"looking":false})");
+    QNetworkReply *reply = m_machines.first()->send("PUT", "/v1/looking", {{"looking", m_isLooking}});
     connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
 }
 
@@ -297,23 +331,190 @@ void Backend::startBridge() {
     m_starting.start(m_agentpad, {"serve", "install"});
 }
 
-QString Backend::problemOf(QNetworkReply *reply, const QByteArray &body) {
-    const QString said = QJsonDocument::fromJson(body).object()["error"].toString();
-    return said.isEmpty() ? reply->errorString() : said;
+// --- devices that reach this computer ---------------------------------------
+
+void Backend::takeDevices(QNetworkReply *reply) {
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        const QByteArray body = reply->readAll();
+        if (reply->error() != QNetworkReply::NoError) {
+            setDevicesProblem(Machine::problemOf(reply, body));
+            return;
+        }
+        const QVariantList devices = QJsonDocument::fromJson(body).object()["devices"].toArray().toVariantList();
+        // One more than when the code went up: it has been used.
+        if (!m_pairing.isEmpty() && devices.size() > m_pairing["before"].toInt())
+            stopPairing();
+        m_devices = devices;
+        emit devicesChanged();
+    });
 }
 
-void Backend::setLink(const QString &link) {
-    if (m_link == link)
+void Backend::loadDevices() {
+    if (link() == "on")
+        takeDevices(m_machines.first()->get("/v1/devices"));
+}
+
+void Backend::trust(const QString &device, bool canType) {
+    setDevicesProblem({});
+    takeDevices(m_machines.first()->send("POST", "/v1/devices/" + QUrl::toPercentEncoding(device) + "/trust", {{"can_type", canType}}));
+}
+
+void Backend::unpair(const QString &device) {
+    setDevicesProblem({});
+    takeDevices(m_machines.first()->send("DELETE", "/v1/devices/" + QUrl::toPercentEncoding(device)));
+}
+
+void Backend::startPairing() {
+    setDevicesProblem({});
+    QNetworkReply *reply = m_machines.first()->send("POST", "/v1/pairing");
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        const QByteArray body = reply->readAll();
+        if (reply->error() != QNetworkReply::NoError) {
+            setDevicesProblem(Machine::problemOf(reply, body));
+            return;
+        }
+        m_pairing = QJsonDocument::fromJson(body).object().toVariantMap();
+        m_pairing["before"] = m_devices.size();
+        m_pairingCheck.start();
+        emit devicesChanged();
+    });
+}
+
+void Backend::stopPairing() {
+    m_pairingCheck.stop();
+    if (m_pairing.isEmpty())
         return;
-    const bool on = link == "on";
-    m_link = link;
-    emit linkChanged();
-    if (on) {
-        fetchTurns();
-        tellLooking();
-    } else {
-        setAnswering({});
+    m_pairing.clear();
+    emit devicesChanged();
+}
+
+// --- other computers ----------------------------------------------------------
+
+QVariantList Backend::machines() const {
+    QVariantList list;
+    for (Machine *machine : m_machines)
+        if (!machine->local())
+            list << QVariantMap{{"id", machine->id()},
+                                {"name", machine->name()},
+                                {"on", machine->link() == Machine::On},
+                                {"canType", machine->canType()},
+                                {"trouble", machine->trouble()}};
+    return list;
+}
+
+void Backend::loadMachines() {
+    QFile file(m_machinesFile);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    for (const auto &value : QJsonDocument::fromJson(file.readAll()).array()) {
+        const QJsonObject saved = value.toObject();
+        const QString id = saved["id"].toString();
+        if (id.isEmpty() || id.contains('/'))
+            continue;
+        Machine *machine = add(id);
+        machine->setName(saved["name"].toString());
+        machine->follow(QUrl(saved["address"].toString()), saved["token"].toString().toUtf8());
     }
+}
+
+// The tokens open other computers' agents, so the file is only this user's.
+void Backend::saveMachines() {
+    QJsonArray list;
+    for (Machine *machine : std::as_const(m_machines))
+        if (!machine->local())
+            list << QJsonObject{{"id", machine->id()},
+                                {"name", machine->name()},
+                                {"address", machine->address().toString()},
+                                {"token", QString::fromUtf8(machine->token())}};
+    QDir().mkpath(QFileInfo(m_machinesFile).path());
+    QSaveFile file(m_machinesFile);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner)
+        || file.write(QJsonDocument(list).toJson()) < 0 || !file.commit())
+        setDevicesProblem(file.errorString());
+}
+
+void Backend::join(const QString &link) {
+    if (m_joining)
+        return;
+    setDevicesProblem({});
+    const QUrl url(link.trimmed());
+    const QUrlQuery query(url);
+    const auto part = [&](const char *key) { return query.queryItemValue(QLatin1String(key), QUrl::FullyDecoded); };
+    QUrl base;
+    base.setScheme(part("s") == "1" ? "https" : "http");
+    base.setHost(part("h"));
+    base.setPort(part("p").toInt());
+    if (url.scheme() != "nod" || url.host() != "pair" || base.host().isEmpty() || base.port() <= 0 || part("c").isEmpty()) {
+        setDevicesProblem(tr("That isn't a pairing link. It starts with nod://pair"));
+        return;
+    }
+    if (!Machine::privateAddress(base)) {
+        setDevicesProblem(tr("That link isn't encrypted and isn't on Tailscale, so it's not safe to use"));
+        return;
+    }
+    if (!m_ownAddress.isEmpty() && base.host().compare(m_ownAddress, Qt::CaseInsensitive) == 0) {
+        setDevicesProblem(tr("That link is for this computer. Make one on the computer you want to follow"));
+        return;
+    }
+    m_joining = true;
+    emit devicesChanged();
+    // Not a Machine yet: the code in the body is all that proves who we are.
+    QNetworkRequest request(QUrl(base.toString() + "/v1/pair"));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setTransferTimeout(20000);
+    const QJsonObject body{{"code", part("c")}, {"device_name", "Gadwall on " + QSysInfo::machineHostName().section('.', 0, 0)}};
+    QNetworkReply *reply = m_network.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, base] {
+        reply->deleteLater();
+        m_joining = false;
+        emit devicesChanged();
+        const QByteArray said = reply->readAll();
+        const QJsonObject paired = QJsonDocument::fromJson(said).object();
+        const QString id = paired["device_id"].toString(), token = paired["token"].toString();
+        if (reply->error() != QNetworkReply::NoError || id.isEmpty() || id.contains('/') || token.isEmpty()) {
+            setDevicesProblem(Machine::problemOf(reply, said));
+            return;
+        }
+        // Paired again: the new token takes the old one's place.
+        for (Machine *old : QList<Machine *>(m_machines))
+            if (!old->local() && old->address() == base)
+                leave(old->id());
+        Machine *machine = add(id);
+        machine->setName(paired["host"].toString());
+        machine->follow(base, token.toUtf8());
+        saveMachines();
+        rebuild();
+    });
+}
+
+void Backend::leave(const QString &id) {
+    for (Machine *machine : std::as_const(m_machines)) {
+        if (machine->local() || machine->id() != id)
+            continue;
+        // Tell it to forget this computer; if it's away, it keeps a token
+        // that nobody has any more.
+        QNetworkReply *reply = machine->send("DELETE", "/v1/devices/self");
+        connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+        m_machines.removeOne(machine);
+        machine->disconnect(this);
+        machine->deleteLater();
+        saveMachines();
+        rebuild();
+        return;
+    }
+}
+
+// --- what changed ---------------------------------------------------------------
+
+void Backend::setAnswering(const QString &request) {
+    if (m_answering == request)
+        return;
+    m_answering = request;
+    emit answeringChanged();
 }
 
 void Backend::setProblem(const QString &problem) {
@@ -321,6 +522,13 @@ void Backend::setProblem(const QString &problem) {
         return;
     m_problem = problem;
     emit problemChanged();
+}
+
+void Backend::setDevicesProblem(const QString &problem) {
+    if (m_devicesProblem == problem)
+        return;
+    m_devicesProblem = problem;
+    emit devicesChanged();
 }
 
 void Backend::setLoading(bool loading) {

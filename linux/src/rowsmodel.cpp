@@ -3,9 +3,18 @@
 #include <QSet>
 
 QVariant RowsModel::data(const QModelIndex &index, int role) const {
-    if (role != Qt::UserRole || index.row() < 0 || index.row() >= m_rows.size())
+    if (index.row() < 0 || index.row() >= m_rows.size())
         return {};
-    return m_rows[index.row()];
+    if (role == Qt::UserRole + 1)
+        return m_rows[index.row()].value("state");
+    return role == Qt::UserRole ? QVariant(m_rows[index.row()]) : QVariant();
+}
+
+int RowsModel::find(const QString &key) const {
+    for (int i = 0; i < m_rows.size(); ++i)
+        if (m_rows[i].value("key").toString() == key)
+            return i;
+    return -1;
 }
 
 void RowsModel::setRows(const QList<QVariantMap> &rows) {
