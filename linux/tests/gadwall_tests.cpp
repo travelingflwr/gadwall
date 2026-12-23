@@ -411,6 +411,19 @@ private slots:
         QTRY_VERIFY(backend.devices().isEmpty());
     }
 
+    void theBarOnlyCounts() {
+        FakeBridge bridge;
+        bridge.snapshot = R"({"agents":[{"session_id":"a","state":"waiting","rex_block":"b"},{"session_id":"x","state":""}]})";
+        bridge.announce();
+        Backend backend(bridge.dir.path(), "/nonexistent");
+        backend.watchCounts();
+        QTRY_VERIFY(backend.ready());
+        QCOMPARE(backend.counts(), (QVariantMap{{"blocked", 1}})); // x said nothing and isn't in Rex
+        QTest::qWait(100);
+        QCOMPARE(bridge.requests.filter("/v1/agents").size(), 0);
+        QCOMPARE(bridge.requests.filter("/v1/looking").size(), 0); // that's the window's to say
+    }
+
     void aNewThreadOpensInRexAndIsSelected() {
         FakeBridge bridge;
         bridge.snapshot = twoAgents;

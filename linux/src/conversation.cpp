@@ -99,8 +99,10 @@ QList<QVariantMap> agentRows(const QJsonObject &snapshot, const QString &machine
         const QJsonObject request = requests.value(id);
         const bool ended = agent["state"].toString() == "ended";
         const QString prompt = oneLine(agent["prompt"].toString()), name = oneLine(agent["title"].toString());
-        if (ended && prompt.isEmpty() && name.isEmpty())
-            continue; // opened and closed with nothing said
+        const bool inRex = agent["owned"].toBool() || !agent["rex_block"].toString().isEmpty();
+        // Nothing was said, and nothing can be from here.
+        if (prompt.isEmpty() && name.isEmpty() && (ended || (state == "idle" && !inRex)))
+            continue;
         const QString title = !name.isEmpty() ? name : prompt;
         // One quiet line: what it asks, what it's doing, or what you said last.
         QString words = prompt == title ? QString() : prompt;
@@ -108,7 +110,6 @@ QList<QVariantMap> agentRows(const QJsonObject &snapshot, const QString &machine
             words = oneLine(request["label"].toString() + ": " + request["text"].toString());
         else if (state == "working" || state == "blocked")
             words = oneLine(agent["activity"].toString());
-        const bool inRex = agent["owned"].toBool() || !agent["rex_block"].toString().isEmpty();
         const QString why = ended ? "ended" : !inRex ? "rex" : !canType ? "trust" : "";
         rows << QVariantMap{
             {"key", machine.isEmpty() ? id : machine + "/" + id},

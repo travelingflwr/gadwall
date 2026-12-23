@@ -188,7 +188,7 @@ void Backend::rebuild() {
         m_wasLink = link();
         m_wasReady = ready();
         emit linkChanged();
-        if (found)
+        if (found && m_isLooking)
             tellLooking();
         if (!m_wasReady)
             setAnswering({});
@@ -198,6 +198,8 @@ void Backend::rebuild() {
         emit machinesChanged();
     }
 
+    if (m_countsOnly)
+        return;
     Machine *machine = machineOf(m_selected);
     if (now.isEmpty() && !m_selected.isEmpty() && machine && machine->link() != Machine::On) {
         // Its machine is away: what was said stays readable.

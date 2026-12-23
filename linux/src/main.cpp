@@ -1,6 +1,8 @@
 // gadwall — your coding agents' conversations, in a window of their own.
 
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QIcon>
 #include <QKeySequence>
 #include <QQmlApplicationEngine>
@@ -9,6 +11,7 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <QUrl>
+#include <cstdio>
 
 #include "backend.h"
 #include "dresser.h"
@@ -16,7 +19,34 @@
 #include "theme.h"
 #include "translator.h"
 
+// `gadwall --watch` needs no display: it prints how many agents are in each
+// state as one line of JSON, now and whenever that changes. The bar's widget
+// reads it, and it ends when nobody does.
+static int watch(int argc, char *argv[]) {
+    QCoreApplication app(argc, argv);
+    Backend backend;
+    backend.watchCounts();
+    QByteArray last;
+    const auto say = [&] {
+        QJsonObject counts = QJsonObject::fromVariantMap(backend.counts());
+        counts["on"] = backend.ready();
+        const QByteArray line = QJsonDocument(counts).toJson(QJsonDocument::Compact) + '\n';
+        if (line == last)
+            return;
+        last = line;
+        if (std::fwrite(line.constData(), 1, line.size(), stdout) != size_t(line.size()) || std::fflush(stdout) != 0)
+            app.exit(1);
+    };
+    QObject::connect(&backend, &Backend::countsChanged, &app, say);
+    QObject::connect(&backend, &Backend::linkChanged, &app, say);
+    say();
+    return app.exec();
+}
+
 int main(int argc, char *argv[]) {
+    if (argc == 2 && qstrcmp(argv[1], "--watch") == 0)
+        return watch(argc, argv);
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("gadwall");
     app.setApplicationVersion("0.1.0");

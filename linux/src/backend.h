@@ -76,6 +76,8 @@ public:
     bool starting() const { return m_starting.state() != QProcess::NotRunning; }
     bool looking() const { return m_isLooking; }
     void setLooking(bool looking);
+    // Only the counts, for the bar: no conversation is picked or read.
+    void watchCounts() { m_countsOnly = true; }
     QString answering() const { return m_answering; }
     QString problem() const { return m_problem; }
     QVariantList machines() const;
@@ -161,6 +163,6 @@ private:
     QVariantMap m_current, m_counts, m_pairing;
     QVariantList m_devices, m_wasMachines, m_folders;
     bool m_loading = false, m_sending = false, m_isLooking = false, m_showEnded = false, m_joining = false;
-    bool m_wasReady = false;
+    bool m_wasReady = false, m_countsOnly = false;
     QProcess m_starting, m_places, m_opening;
 };

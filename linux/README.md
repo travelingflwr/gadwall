@@ -54,6 +54,15 @@ Devices (Ctrl+P) works in both directions:
 - **Let a device reach this one.** It shows a code to scan or a link to copy,
   who is paired, and who may type. The iPhone app keeps one computer at a time.
 
+## In the bar
+
+`plugin/` is a widget for Omarchy's bar: a duck, and how many agents need you
+when any do. A click opens Gadwall. It listens to `gadwall --watch`, which
+prints the counts as JSON whenever they change.
+
+    cp -r plugin ~/.config/omarchy/plugins/travelingflwr.gadwall
+    omarchy bar put travelingflwr.gadwall --section right
+
 ## Look
 
 It follows [Plumage](https://github.com/travelingflwr/plumage)'s STYLE.md. The

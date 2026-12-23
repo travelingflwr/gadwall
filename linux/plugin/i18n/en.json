@@ -1,0 +1,8 @@
+{
+  "off": "Gadwall isn't following any agents",
+  "quiet": "No agents need you",
+  "needsYou": { "one": "%1 needs you", "other": "%1 need you" },
+  "trouble": { "one": "%1 in trouble", "other": "%1 in trouble" },
+  "working": { "one": "%1 working", "other": "%1 working" },
+  "done": { "one": "%1 done", "other": "%1 done" }
+}
