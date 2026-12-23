@@ -100,7 +100,7 @@ QNetworkRequest Backend::request(const QString &path) const {
 void Backend::connectToBridge() {
     setLink("connecting");
     m_buffer.clear();
-    m_events = m_network.get(request("/v1/events"));
+    m_events = m_network.get(request("/v1/events?answers=1"));
     connect(m_events, &QNetworkReply::readyRead, this, &Backend::readEvents);
     connect(m_events, &QNetworkReply::finished, this, [this, reply = m_events.data()] {
         reply->deleteLater();
@@ -239,6 +239,51 @@ void Backend::stop() {
     });
 }
 
+void Backend::answer(const QString &id, const QString &decision, bool confirmed, const QVariantMap &answers) {
+    if (id.isEmpty() || id == m_answering || m_link != "on")
+        return;
+    setAnswering(id);
+    setProblem({});
+    QJsonObject body{{"decision", decision}, {"confirm", confirmed}};
+    if (!answers.isEmpty())
+        body["answers"] = QJsonObject::fromVariantMap(answers);
+    QNetworkReply *reply = post("/v1/requests/" + QUrl::toPercentEncoding(id) + "/answer", body);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, id] {
+        reply->deleteLater();
+        if (reply->error() == QNetworkReply::NoError)
+            return; // it stays answered until the bridge takes it off the list
+        setProblem(problemOf(reply, reply->readAll()));
+        if (m_answering == id)
+            setAnswering({});
+    });
+}
+
+void Backend::setAnswering(const QString &request) {
+    if (m_answering == request)
+        return;
+    m_answering = request;
+    emit answeringChanged();
+}
+
+void Backend::setLooking(bool looking) {
+    if (m_looking_at == looking)
+        return;
+    m_looking_at = looking;
+    emit lookingChanged();
+    tellLooking();
+}
+
+void Backend::tellLooking() {
+    if (m_link != "on")
+        return;
+    QNetworkRequest to = request("/v1/looking");
+    to.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    to.setTransferTimeout(5000);
+    // An older bridge doesn't know this; questions then stay in the terminal.
+    QNetworkReply *reply = m_network.put(to, m_looking_at ? R"({"looking":true})" : R"({"looking":false})");
+    connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+}
+
 // startBridge has agentpad run its bridge as a service of this user's, now
 // and at each login.
 void Backend::startBridge() {
@@ -263,8 +308,12 @@ void Backend::setLink(const QString &link) {
     const bool on = link == "on";
     m_link = link;
     emit linkChanged();
-    if (on)
+    if (on) {
         fetchTurns();
+        tellLooking();
+    } else {
+        setAnswering({});
+    }
 }
 
 void Backend::setProblem(const QString &problem) {

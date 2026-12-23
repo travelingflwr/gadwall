@@ -15,6 +15,13 @@ QString stateOf(const QJsonObject &agent);
 // The agents, what wants a person first and then the newest.
 QList<QVariantMap> agentRows(const QJsonObject &snapshot);
 
+// What an agent asks to do, or asks you, ready to show.
+QVariantMap requestCard(const QJsonObject &request);
+
+// Text exactly as it is, with what a reader couldn't see spelled out: a
+// control character, or one that reorders or hides the text around it.
+QString visible(const QString &text);
+
 // A conversation, newest first, with each run of tool calls as one row.
 QList<QVariantMap> turnRows(const QJsonArray &turns, int first);
 

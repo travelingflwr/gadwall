@@ -13,6 +13,9 @@ as if you had typed it there; nothing runs headless (`claude -p`).
 | Enter, Shift+Enter | Send, new line |
 | Ctrl+↑, Ctrl+↓ | Previous or next agent |
 | Ctrl+. | Stop what the agent is doing |
+| Ctrl+Y | Allow what it asks, or send your answer |
+| Ctrl+D | Deny it |
+| Ctrl+1 to Ctrl+9 | Pick an answer to its question |
 | F1 | Show the shortcuts |
 | Ctrl+Q | Quit |
 
@@ -21,8 +24,14 @@ on this computer only. If the bridge isn't running, the window offers to start
 it (`agentpad serve install`). Sessions show up once agentpad's hooks are
 installed (`agentpad install`).
 
-Not here yet: answering approvals and questions, and starting a thread. Do
-those in Rex.
+When an agent wants to do something, the window shows all of it with Allow and
+Deny underneath. Allow waits until you've seen it to the end, and anything
+destructive or remembered asks twice. Rex keeps its own prompt up meanwhile;
+whichever you answer first counts. A question from Claude comes here while
+you're looking at this window, and goes back to Rex a few seconds after you
+look away. An answer in your own words still has to be typed in Rex.
+
+Not here yet: starting a thread, and pairing devices (`agentpad serve pair`).
 
 ## Building
 

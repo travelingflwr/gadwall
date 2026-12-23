@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
+        <file alias="RequestCard.qml">RequestCard.qml</file>
         <file alias="Turn.qml">Turn.qml</file>
         <file alias="gadwall.svg">../share/gadwall.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>

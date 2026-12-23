@@ -82,6 +82,16 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Down"; onActivated: backend.step(1) }
     Shortcut { sequence: "Ctrl+Up"; onActivated: backend.step(-1) }
     Shortcut { sequence: "Ctrl+."; onActivated: backend.stop() }
+    Shortcut { sequence: "Ctrl+Y"; enabled: asked.visible; onActivated: asked.yes() }
+    Shortcut { sequence: "Ctrl+D"; enabled: asked.visible; onActivated: asked.no() }
+    Repeater {
+        model: 9
+        delegate: Item {
+            required property int index
+            Shortcut { sequence: "Ctrl+" + (index + 1); enabled: asked.visible; onActivated: asked.pick(index + 1) }
+        }
+    }
+    Binding { target: backend; property: "looking"; value: win.active }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
@@ -244,6 +254,23 @@ ApplicationWindow {
                         }
                     }
 
+                    RequestCard {
+                        id: asked
+                        objectName: "request"
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: 760
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.leftMargin: 24
+                        Layout.rightMargin: 24
+                        Layout.topMargin: 8
+                        Layout.bottomMargin: 10
+                        visible: request.id !== undefined
+                        request: backend.current.request || ({})
+                        look: win.look
+                        inkOn: win.inkOn
+                        room: win.height * 0.4
+                    }
+
                     // What it's doing, or what it wants, just above where you type.
                     RowLayout {
                         Layout.fillWidth: true
@@ -253,6 +280,7 @@ ApplicationWindow {
                         Layout.rightMargin: 24
                         Layout.bottomMargin: 6
                         spacing: 8
+                        visible: !asked.visible || backend.problem !== ""
                         readonly property var state_: win.look.states[backend.current.state || "idle"]
                         Label {
                             text: parent.state_.icon
@@ -302,7 +330,7 @@ ApplicationWindow {
                                 id: composer
                                 objectName: "composer"
                                 focus: true
-                                enabled: backend.current.reachable === true
+                                enabled: backend.current.reachable === true && !asked.visible
                                 readOnly: backend.sending
                                 wrapMode: TextArea.Wrap
                                 textFormat: TextEdit.PlainText
@@ -323,6 +351,7 @@ ApplicationWindow {
                                     width: composer.width - 28
                                     visible: composer.length === 0 && composer.preeditText === ""
                                     text: composer.enabled ? qsTr("Message %1").arg(backend.current.project || "")
+                                        : asked.visible ? qsTr("It's waiting for your answer")
                                         : backend.current.ended ? qsTr("This session has ended")
                                         : qsTr("This session isn't in Rex, so it can't be sent a message")
                                     textFormat: Text.PlainText
@@ -410,6 +439,9 @@ ApplicationWindow {
                     { keys: "Shift+Enter", action: qsTr("New line") },
                     { keys: "Ctrl+↑ ↓", action: qsTr("Previous or next agent") },
                     { keys: "Ctrl+.", action: qsTr("Stop what it's doing") },
+                    { keys: "Ctrl+Y", action: qsTr("Allow, or send your answer") },
+                    { keys: "Ctrl+D", action: qsTr("Deny") },
+                    { keys: "Ctrl+1–9", action: qsTr("Pick an answer") },
                     { keys: "F1", action: qsTr("Show or hide the shortcuts") },
                     { keys: "Ctrl+Q", action: qsTr("Quit") }
                 ]

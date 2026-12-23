@@ -223,7 +223,7 @@ private:
         requests << QString::fromUtf8(first[0] + " " + first[1] + " " + body).trimmed();
         if (!head.contains("Bearer " + token)) {
             reply(socket, 401, R"({"error":"not paired"})");
-        } else if (first[1] == "/v1/events") {
+        } else if (first[1] == "/v1/events?answers=1") {
             stream = socket;
             socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n");
             push(snapshot);
@@ -287,6 +287,26 @@ private slots:
         QCOMPARE(rows[2]["text"].toString(), QString("Run b"));
         QCOMPARE(rows[1]["text"].toString(), QString("Done &lt;i>"));
         QCOMPARE(rows[3]["text"].toString(), QString("Hi <b>"));
+    }
+
+    void hiddenCharactersAreSpelledOut() {
+        QCOMPARE(conversation::visible(QString::fromUtf8("rm \u202efdp.txt\n\tok\x1b")), QString::fromUtf8("rm ⟨U+202E⟩fdp.txt\n\tok⟨U+001B⟩"));
+        const auto card = conversation::requestCard(QJsonDocument::fromJson(R"({"id":"r","kind":"question","questions":[
+            {"question":"A?","options":[{"label":"x"},{"label":"y"}]},{"question":"B?","multi":true,"options":[{"label":"z"}]}]})").object());
+        QVERIFY(card["question"].toBool());
+        const auto second = card["questions"].toList()[1].toMap();
+        QCOMPARE(second["options"].toList()[0].toMap()["number"].toInt(), 3);
+    }
+
+    void theBridgeHearsWhereYouLook() {
+        FakeBridge bridge;
+        bridge.snapshot = twoAgents;
+        bridge.announce();
+        Backend backend(bridge.dir.path(), "/nonexistent");
+        backend.setLooking(true);
+        QTRY_VERIFY(bridge.requests.contains(R"(PUT /v1/looking {"looking":true})"));
+        backend.setLooking(false);
+        QTRY_VERIFY(bridge.requests.contains(R"(PUT /v1/looking {"looking":false})"));
     }
 
     void markdownNeverBecomesHtmlOrAnImage() {
@@ -580,6 +600,134 @@ private slots:
             }
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void windowAnswersRequests() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        FakeBridge bridge;
+        const auto asking = [](const QByteArray &request) {
+            return R"({"agents":[{"session_id":"a","project":"alpha","state":"waiting","needs_you":true,"rex_block":"b1"}],"requests":[)"
+                   + request + "]}";
+        };
+        bridge.snapshot = asking(R"({"id":"r1","session_id":"a","kind":"command","title":"Run a command","lines":[{"op":" ","text":"make"}]})");
+        bridge.announce();
+        Backend backend(bridge.dir.path(), "/nonexistent");
+        Dresser dresser;
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("dresser", &dresser);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        QTRY_VERIFY(item(window->contentItem(), "request"));
+        auto *card = item(window->contentItem(), "request");
+        const auto key = [&](Qt::Key k) { QTest::keyClick(window, k, Qt::ControlModifier); };
+        const auto posts = [&] { return bridge.requests.filter("POST"); };
+        const auto ready = [&](const char *id) {
+            return card->isVisible() && card->property("id_").toString() == QLatin1String(id) && card->property("armed").toBool();
+        };
+
+        // Keys that land as it appears answer nothing.
+        QTRY_VERIFY(card->isVisible());
+        key(Qt::Key_Y);
+        QVERIFY(posts().isEmpty());
+        QTRY_VERIFY(ready("r1"));
+        key(Qt::Key_Y);
+        key(Qt::Key_Y);
+        QTRY_COMPARE(posts(), QStringList(R"(POST /v1/requests/r1/answer {"confirm":false,"decision":"allow"})"));
+
+        // A long one has to be read to the end before it's allowed.
+        QByteArray lines;
+        for (int i = 0; i < 80; ++i)
+            lines += QByteArray(i ? "," : "") + R"({"op":"+","text":"line"})";
+        bridge.requests.clear();
+        bridge.push(asking(R"({"id":"r2","session_id":"a","kind":"edit","title":"Edit","always":"edits in this session","lines":[)" + lines + "]}"));
+        QTRY_VERIFY(ready("r2"));
+        QVERIFY(!card->property("seen").toBool());
+        QVERIFY(!item(window->contentItem(), "yes")->isEnabled());
+        key(Qt::Key_Y);
+        QTest::qWait(50);
+        QVERIFY(posts().isEmpty());
+        for (int i = 0; i < 20 && !card->property("seen").toBool(); ++i)
+            key(Qt::Key_Y);
+        QVERIFY(card->property("seen").toBool());
+        QVERIFY(posts().isEmpty());
+        // What's remembered takes a second yes, and Back takes the first away.
+        QMetaObject::invokeMethod(card, "ask", Q_ARG(QVariant, "always"));
+        QTRY_VERIFY(ready("r2"));
+        key(Qt::Key_D);
+        QCOMPARE(card->property("confirming").toString(), QString());
+        QVERIFY(posts().isEmpty());
+        QMetaObject::invokeMethod(card, "ask", Q_ARG(QVariant, "always"));
+        key(Qt::Key_Y); // too soon
+        QVERIFY(posts().isEmpty());
+        QTRY_VERIFY(ready("r2"));
+        key(Qt::Key_Y);
+        QTRY_COMPARE(posts(), QStringList(R"(POST /v1/requests/r2/answer {"confirm":true,"decision":"always"})"));
+
+        // What destroys things waits longer, then asks again.
+        bridge.requests.clear();
+        bridge.push(asking(R"({"id":"r3","session_id":"a","kind":"command","title":"Destroy","danger":true,"act":"Destroy 2","confirm":"Destroy 2 things?","text":"tofu destroy"})"));
+        QTRY_VERIFY(card->property("id_").toString() == "r3");
+        QTest::qWait(1000);
+        QVERIFY(!card->property("armed").toBool());
+        QTRY_VERIFY(ready("r3"));
+        key(Qt::Key_Y);
+        QCOMPARE(card->property("confirming").toString(), QString("allow"));
+        QVERIFY(posts().isEmpty());
+        QTRY_VERIFY(ready("r3"));
+        key(Qt::Key_Y);
+        QTRY_COMPARE(posts(), QStringList(R"(POST /v1/requests/r3/answer {"confirm":true,"decision":"allow"})"));
+
+        // One too long to show can only be denied.
+        bridge.requests.clear();
+        bridge.push(asking(R"({"id":"r4","session_id":"a","kind":"command","title":"Run","truncated":true,"text":"x"})"));
+        QTRY_VERIFY(ready("r4"));
+        key(Qt::Key_Y);
+        QTest::qWait(50);
+        QVERIFY(posts().isEmpty());
+        key(Qt::Key_D);
+        QTRY_COMPARE(posts(), QStringList(R"(POST /v1/requests/r4/answer {"confirm":false,"decision":"deny"})"));
+
+        // Questions: every one needs an answer, and a refusal can be tried again.
+        bridge.requests.clear();
+        bridge.code = 409;
+        bridge.answer = R"({"error":"Already answered"})";
+        bridge.push(asking(R"({"id":"r5","session_id":"a","kind":"question","title":"Claude asks","questions":[
+            {"question":"Units?","options":[{"label":"Metric"},{"label":"US"}]},
+            {"question":"Extras?","multi":true,"options":[{"label":"Cups"},{"label":"Spoons"}]}]})"));
+        QTRY_VERIFY(ready("r5"));
+        key(Qt::Key_1);
+        key(Qt::Key_2);
+        key(Qt::Key_Y);
+        QTest::qWait(50);
+        QVERIFY(posts().isEmpty());
+        key(Qt::Key_4);
+        key(Qt::Key_3);
+        key(Qt::Key_Y);
+        QTRY_COMPARE(posts(), QStringList(R"(POST /v1/requests/r5/answer {"answers":{"Extras?":"Cups, Spoons","Units?":"US"},"confirm":false,"decision":"answer"})"));
+        QTRY_COMPARE(backend.problem(), QString("Already answered"));
+        QVERIFY(!card->property("done").toBool());
+
+        // Answered: the card goes and you can type again.
+        bridge.push(twoAgents);
+        QTRY_VERIFY(!card->isVisible());
+        QVERIFY(item(window->contentItem(), "composer")->isEnabled());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QCoreApplication::removeTranslator(&translator);
     }
 
     void windowTalksToAnAgent() {

@@ -22,6 +22,66 @@ QString stateOf(const QJsonObject &agent) {
 
 static QString oneLine(const QString &text) { return text.simplified().left(200); }
 
+QString visible(const QString &text) {
+    QString out;
+    for (const QChar c : text) {
+        const ushort u = c.unicode();
+        const bool hidden = (u < 0x20 && c != '\n' && c != '\t') || (u >= 0x7f && u < 0xa0) || u == 0xad || u == 0x61c
+                            || (u >= 0x200b && u <= 0x200f) || (u >= 0x2028 && u <= 0x202e) || (u >= 0x2060 && u <= 0x206f)
+                            || u == 0xfeff;
+        if (hidden)
+            out += QString("⟨U+%1⟩").arg(u, 4, 16, QChar('0')).toUpper();
+        else
+            out += c;
+    }
+    return out;
+}
+
+QVariantMap requestCard(const QJsonObject &request) {
+    const auto text = [&](const char *key) { return visible(request[QLatin1String(key)].toString()); };
+    const auto time = [&](const char *key) {
+        return QDateTime::fromString(request[QLatin1String(key)].toString(), Qt::ISODateWithMs).toMSecsSinceEpoch();
+    };
+    QVariantList lines, questions;
+    for (const auto &value : request["lines"].toArray()) {
+        const QJsonObject line = value.toObject();
+        lines << QVariantMap{{"op", line["op"].toString()}, {"text", visible(line["text"].toString())}};
+    }
+    int number = 0;
+    for (const auto &value : request["questions"].toArray()) {
+        const QJsonObject question = value.toObject();
+        QVariantList options;
+        for (const auto &choice : question["options"].toArray()) {
+            const QJsonObject option = choice.toObject();
+            // The label goes back as it came; numbers run through every question.
+            options << QVariantMap{{"label", option["label"].toString()},
+                                   {"description", option["description"].toString()},
+                                   {"number", ++number}};
+        }
+        questions << QVariantMap{{"question", question["question"].toString()},
+                                 {"multi", question["multi"].toBool()},
+                                 {"options", options}};
+    }
+    return {
+        {"id", request["id"].toString()},
+        {"question", request["kind"].toString() == "question"},
+        {"title", text("title")},
+        {"detail", text("detail")},
+        {"text", lines.isEmpty() ? text("text") : QString()},
+        {"prose", text("prose")},
+        {"lines", lines},
+        {"questions", questions},
+        {"always", text("always")},
+        {"danger", request["danger"].toBool()},
+        {"act", text("act")},
+        {"warning", text("warning")},
+        {"confirm", text("confirm")},
+        {"truncated", request["truncated"].toBool()},
+        {"subagent", request["subagent"].toBool()},
+        {"armedAt", time("armed_at")},
+    };
+}
+
 QList<QVariantMap> agentRows(const QJsonObject &snapshot) {
     static const QStringList order{"blocked", "trouble", "done", "working", "idle"};
     QHash<QString, QJsonObject> requests;
@@ -49,6 +109,7 @@ QList<QVariantMap> agentRows(const QJsonObject &snapshot) {
             {"branch", agent["branch"].toString()},
             {"activity", oneLine(agent["activity"].toString())},
             {"asks", request.isEmpty() ? QString() : oneLine(request["label"].toString() + ": " + request["text"].toString())},
+            {"request", request.isEmpty() ? QVariantMap() : requestCard(request)},
             {"updated", QDateTime::fromString(agent["updated"].toString(), Qt::ISODateWithMs).toMSecsSinceEpoch()},
             // A message is typed into the agent's pane, so it needs one.
             {"reachable", agent["owned"].toBool() || (!ended && !agent["rex_block"].toString().isEmpty())},
