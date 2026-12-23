@@ -624,7 +624,7 @@ function Board:draw(frame)
   local snap = (self.cache.snaps or {})[view.id]
   if #list == 0 then
     if view.id == "now" then
-      local quiet = ui.lucky(ui.today(), 4) and ui.egg("empty", ui.today())
+      local quiet = ui.day_line() or ui.lucky(ui.today(), 4) and ui.egg("empty", ui.today())
       line(frame, TOP + 1, { { "  " .. (quiet or "No agents here yet.") } })
       line(frame, TOP + 2, { { "  They show up when they report.", nil, "dim" } })
     elseif self.cache.broken or not self.options.gad then

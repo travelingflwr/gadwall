@@ -13,7 +13,7 @@
 --
 -- Rex's Lua is gopher-lua (5.1). A gsub inside a ".." expression has made it
 -- panic, so gsub results go into locals here.
-local M = { version = "0.7.0" }
+local M = { version = "0.7.1" }
 
 --------------------------------------------------------------------- Rex
 
@@ -397,31 +397,67 @@ M.sayings = {
     "It is pitch black. You are likely to be eaten by a grue.",
     "None more black.",
     "Great A'Tuin swims on. Nothing else stirs.",
+    "Quiet. Too quiet.",
+    "The spice must flow. It isn't, just now.",
+    "Nobody here but us chickens.",
+    "In space, no one can hear you idle.",
   },
   all_done = { -- every agent finished
     "End of line.", "So long, and thanks for all the fish.", "Be well.",
     "The Luggage has come home, on hundreds of little legs.",
+    "I love it when a plan comes together.",
+    "Mischief managed.",
+    "That's all, folks!",
+    "Achievement unlocked.",
   },
   stuck = { -- trouble that's sat a long while
     "I'm sorry, Dave. I'm afraid I can't do that.", "Hello, Cleveland!",
     "Crisis energy is building somewhere in New Crobuzon.",
     "Rincewind has run away. Again.",
+    "Houston, we have a problem.",
+    "It's a trap!",
+    "I've got a bad feeling about this.",
   },
   crowd = { -- a great many agents
     "It's a UNIX system! I know this!", "The Construct Council is in session.",
     "The Weaver approves of this web.", "Ludicrous speed.",
+    "We're gonna need a bigger boat.", "Resistance is futile.",
   },
   streams = { "Don't cross the streams." }, -- two agents, one file
-  start = { "Hold on to your butts.", "Wake up, Neo…", "Shall we play a game?" },
+  start = { "Hold on to your butts.", "Wake up, Neo…", "Shall we play a game?",
+    "Punch it, Chewie.", "Engage.", "Let's light this candle." },
   broke = { -- a step that failed
     "The drummer has spontaneously combusted.",
     "It's such a fine line between stupid and clever.",
     "Don't look at the slake-moth. Use a mirror.",
+    "Well, that's not supposed to happen.",
+    "It's not a bug, it's a feature. (It's a bug.)",
+    "Have you tried turning it off and on again?",
   },
   ok = { -- everything checked out
     "These go to eleven.", "Excellent.", "The octarine glows: only wizards and cats can see it.",
+    "Make it so.", "Most impressive.",
   },
 }
+
+-- Some days have their own line, shown without anyone looking for it.
+M.days = {
+  ["03-14"] = "Happy Pi Day: 3.14159…",
+  ["05-04"] = "May the Fourth be with you.",
+  ["05-25"] = "Towel Day. Don't panic.",
+  ["09-19"] = "Arr. Talk Like a Pirate Day, matey.",
+  ["10-21"] = "Great Scott! It's Back to the Future Day.",
+  ["10-31"] = "It is pitch black. Happy Halloween, from the grue.",
+  ["11-11"] = "11/11: Nigel Tufnel Day. This one goes to eleven.",
+  ["12-25"] = "Happy Hogswatch. The Hogfather is on his rounds.",
+  ["12-31"] = "Auld lang syne. Same procedure as every year.",
+}
+
+-- Today's line, or nil. `t` is a time, for tests.
+function M.day_line(t)
+  if M.eggs.off then return nil end
+  return M.days[os.date("%m-%d", t or os.time())]
+end
 
 function M.egg(moment, n)
   if M.eggs.off then return nil end
