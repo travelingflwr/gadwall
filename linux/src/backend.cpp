@@ -18,17 +18,21 @@
 #include "conversation.h"
 #include "machine.h"
 
-Backend::Backend(const QString &stateDirectory, const QString &agentpad, QObject *parent)
-    : QObject(parent), m_directory(stateDirectory), m_machinesFile(stateDirectory + "/machines.json"), m_agentpad(agentpad) {
+Backend::Backend(const QString &stateDirectory, const QString &agentpad, const QString &gad, QObject *parent)
+    : QObject(parent), m_directory(stateDirectory), m_machinesFile(stateDirectory + "/machines.json"), m_agentpad(agentpad), m_gad(gad) {
     if (m_directory.isEmpty()) {
         const QString state = qEnvironmentVariable("XDG_STATE_HOME", QDir::homePath() + "/.local/state");
         m_directory = state + "/agentpad";
         m_machinesFile = state + "/gadwall/machines.json";
     }
-    if (m_agentpad.isEmpty())
-        m_agentpad = QStandardPaths::findExecutable("agentpad");
-    if (m_agentpad.isEmpty())
-        m_agentpad = QStandardPaths::findExecutable("agentpad", {QDir::homePath() + "/.local/bin"});
+    const auto find = [](QString &program, const QString &name) {
+        if (program.isEmpty())
+            program = QStandardPaths::findExecutable(name);
+        if (program.isEmpty())
+            program = QStandardPaths::findExecutable(name, {QDir::homePath() + "/.local/bin"});
+    };
+    find(m_agentpad, "agentpad");
+    find(m_gad, "gad");
     m_network.setProxy(QNetworkProxy::NoProxy);
 
     m_finding.setSingleShot(true);
@@ -54,6 +58,22 @@ Backend::Backend(const QString &stateDirectory, const QString &agentpad, QObject
     });
     connect(&m_starting, &QProcess::errorOccurred, this, [this] { setProblem(m_starting.errorString()); });
 
+    connect(&m_places, &QProcess::finished, this, [this] {
+        QStringList paths;
+        for (const auto &row : QJsonDocument::fromJson(m_places.readAllStandardOutput()).array())
+            paths << row.toObject()["id"].toString();
+        addFolders(paths);
+    });
+    connect(&m_opening, &QProcess::finished, this, [this](int code) {
+        const QString block = QJsonDocument::fromJson(m_opening.readAllStandardOutput()).object()["block_id"].toString();
+        if (code != 0 || block.isEmpty())
+            setThread({}, QString::fromUtf8(m_opening.readAllStandardError()).trimmed());
+        else
+            setThread(block, {});
+        rebuild();
+    });
+    connect(&m_opening, &QProcess::errorOccurred, this, [this] { setThread({}, m_opening.errorString()); });
+
     // A bridge can be gone for a moment, as when an update restarts it, or
     // for good: look() decides, and the watcher takes over from there.
     connect(add({}), &Machine::lost, this, [this] { m_finding.start(1000); });
@@ -63,6 +83,8 @@ Backend::Backend(const QString &stateDirectory, const QString &agentpad, QObject
 
 Backend::~Backend() {
     m_starting.disconnect(this);
+    m_places.disconnect(this);
+    m_opening.disconnect(this);
     if (m_fetch)
         m_fetch->disconnect(this);
     for (Machine *machine : std::as_const(m_machines))
@@ -142,10 +164,20 @@ void Backend::rebuild() {
         const bool selected = row["key"].toString() == m_selected;
         if (selected)
             now = row;
-        if (state != "idle" || m_showEnded || selected)
+        if (state != "ended" || m_showEnded || selected)
             shown << row;
     }
     m_agents.setRows(shown);
+    if (!m_openedBlock.isEmpty()) {
+        for (const auto &row : std::as_const(shown)) {
+            if (row["block"].toString() != m_openedBlock || !row["device"].toString().isEmpty())
+                continue;
+            setThread({}, {});
+            select(row["key"].toString());
+            emit threadStarted();
+            return rebuild();
+        }
+    }
     if (counts != m_counts) {
         m_counts = counts;
         emit countsChanged();
@@ -329,6 +361,70 @@ void Backend::startBridge() {
         return;
     }
     m_starting.start(m_agentpad, {"serve", "install"});
+}
+
+// --- new threads --------------------------------------------------------------
+
+// Where agents have worked lately, then Gadwall's places.
+void Backend::loadFolders() {
+    if (!threadStarting())
+        setThread({}, {});
+    m_folders.clear();
+    emit foldersChanged();
+    const auto places = [this] {
+        if (!m_gad.isEmpty() && m_places.state() == QProcess::NotRunning)
+            m_places.start(m_gad, {"threads", "places"});
+    };
+    if (link() != "on")
+        return places();
+    QNetworkReply *reply = m_machines.first()->get("/v1/folders");
+    connect(reply, &QNetworkReply::finished, this, [this, reply, places] {
+        reply->deleteLater();
+        QStringList paths;
+        for (const auto &folder : QJsonDocument::fromJson(reply->readAll()).object()["folders"].toArray())
+            paths << folder.toObject()["path"].toString();
+        addFolders(paths);
+        places();
+    });
+}
+
+void Backend::addFolders(const QStringList &paths) {
+    for (const QString &path : paths) {
+        const bool known = std::any_of(m_folders.cbegin(), m_folders.cend(), [&](const QVariant &f) { return f.toMap()["path"] == path; });
+        if (path.isEmpty() || known)
+            continue;
+        const QString home = QDir::homePath();
+        const QString shown = path == home || path.startsWith(home + "/") ? "~" + path.mid(home.size()) : path;
+        m_folders << QVariantMap{{"path", path}, {"name", QFileInfo(path).fileName()}, {"shown", shown}};
+    }
+    emit foldersChanged();
+}
+
+void Backend::startThread(const QString &folder) {
+    if (m_opening.state() != QProcess::NotRunning)
+        return;
+    QString path = folder;
+    if (path == "~" || path.startsWith("~/"))
+        path.replace(0, 1, QDir::homePath());
+    path = QDir::cleanPath(path);
+    if (m_gad.isEmpty())
+        return setThread({}, tr("gad isn't installed"));
+    if (!QFileInfo(path).isDir())
+        return setThread({}, tr("There's no folder %1").arg(path));
+    // The topic is the Rex session the tab goes in, made if there's none.
+    QString topic = QFileInfo(path).fileName();
+    while (topic.startsWith('.') || topic.startsWith('-'))
+        topic.remove(0, 1);
+    m_threadProblem.clear();
+    m_openedBlock.clear();
+    m_opening.start(m_gad, {"threads", "new", "--dir", path, "--topic", topic.isEmpty() ? "home" : topic, "--agent", "claude"});
+    emit threadChanged();
+}
+
+void Backend::setThread(const QString &openedBlock, const QString &problem) {
+    m_openedBlock = openedBlock;
+    m_threadProblem = problem;
+    emit threadChanged();
 }
 
 // --- devices that reach this computer ---------------------------------------

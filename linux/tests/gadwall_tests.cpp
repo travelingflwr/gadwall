@@ -313,13 +313,13 @@ private slots:
         Backend backend(bridge.dir.path(), "/nonexistent");
         QTRY_COMPARE(backend.link(), QString("on"));
         QCOMPARE(keysOf(backend.agents()->rows()), QStringList("a"));
-        QCOMPARE(backend.counts()["idle"].toInt(), 1);
+        QCOMPARE(backend.counts()["ended"].toInt(), 1);
         backend.setShowEnded(true);
         QCOMPARE(keysOf(backend.agents()->rows()), QStringList({"a", "z"}));
         backend.setShowEnded(false);
         // The one you're reading stays when it ends.
         bridge.push(R"({"agents":[{"session_id":"a","state":"ended","prompt":"A"},{"session_id":"z","state":"ended","prompt":"Z"}]})");
-        QTRY_COMPARE(backend.counts()["idle"].toInt(), 2);
+        QTRY_COMPARE(backend.counts()["ended"].toInt(), 2);
         QCOMPARE(keysOf(backend.agents()->rows()), QStringList("a"));
         QCOMPARE(backend.current()["why"].toString(), QString("ended"));
     }
@@ -409,6 +409,46 @@ private slots:
         bridge.says["DELETE /v1/devices/p"] = R"({"devices":[]})";
         backend.unpair("p");
         QTRY_VERIFY(backend.devices().isEmpty());
+    }
+
+    void aNewThreadOpensInRexAndIsSelected() {
+        FakeBridge bridge;
+        bridge.snapshot = twoAgents;
+        bridge.says["GET /v1/folders"] = "{\"folders\":[{\"path\":\"/tmp\"}]}";
+        bridge.announce();
+        const QString gad = bridge.dir.filePath("gad"), log = bridge.dir.filePath("gad.log");
+        QFile script(gad);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\nif [ \"$2\" = places ]; then echo '[{\"id\":\"/tmp\"},{\"id\":\"/usr\"}]'; exit; fi\n"
+                     "echo \"$@\" >>" + log.toUtf8() + "\n[ \"$4\" = /usr ] && { echo 'Rex is away' >&2; exit 1; }\n"
+                     "echo '{\"block_id\":\"block:new\"}'\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        Backend backend(bridge.dir.path(), "/nonexistent", gad);
+        QTRY_COMPARE(backend.link(), QString("on"));
+        backend.loadFolders();
+        QTRY_COMPARE(backend.folders().size(), 2); // each folder once
+        QCOMPARE(backend.folders()[0].toMap()["path"].toString(), QString("/tmp"));
+
+        backend.startThread("/no/such/folder");
+        QVERIFY(backend.threadProblem().contains("/no/such/folder"));
+        backend.startThread("/usr");
+        QTRY_COMPARE(backend.threadProblem(), QString("Rex is away"));
+
+        QSignalSpy started(&backend, &Backend::threadStarted);
+        backend.startThread("/tmp");
+        QTRY_VERIFY(QFile::exists(log));
+        QTRY_VERIFY(backend.threadStarting());
+        QCOMPARE(started.size(), 0);
+        bridge.push(R"({"agents":[{"session_id":"a","state":"idle","prompt":"A"},{"session_id":"n","state":"","rex_block":"block:new"}]})");
+        QTRY_COMPARE(started.size(), 1);
+        QCOMPARE(backend.selected(), QString("n"));
+        QCOMPARE(backend.current()["state"].toString(), QString("idle")); // open, so not folded away
+        QVERIFY(backend.current()["reachable"].toBool());
+        QVERIFY(!backend.threadStarting());
+        QFile said(log);
+        QVERIFY(said.open(QIODevice::ReadOnly));
+        QVERIFY(said.readAll().contains("threads new --dir /tmp --topic tmp --agent claude"));
     }
 
     void theBridgeHearsWhereYouLook() {
@@ -921,6 +961,12 @@ private slots:
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(item(window->contentItem(), "status")->property("text").toString(), QString("That session has ended"));
         QCOMPARE(composer->property("text").toString(), QString("one"));
+
+        auto *fresh = window->findChild<QObject *>("newThread");
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        QTRY_VERIFY(fresh->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!fresh->property("visible").toBool());
 
         auto *devices = window->findChild<QObject *>("devices");
         QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);

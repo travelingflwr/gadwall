@@ -12,7 +12,8 @@ QtObject {
         trouble: { rank: 2, color: theme.colors.red || "#e06c75", loud: true, title: qsTr("Trouble") },
         done: { rank: 3, color: theme.colors.green || "#98c379", loud: false, title: qsTr("Done") },
         working: { rank: 4, color: theme.colors.yellow || "#e5c07b", loud: false, title: qsTr("Working") },
-        idle: { rank: 5, color: theme.colors.blue || "#61afef", loud: false, title: qsTr("Ended") }
+        idle: { rank: 5, color: theme.colors.blue || "#61afef", loud: false, title: qsTr("Idle") },
+        ended: { rank: 6, color: theme.colors.blue || "#61afef", loud: false, title: qsTr("Ended") }
     })
     function state(name) { return states[name] || states.idle }
 

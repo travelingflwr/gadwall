@@ -17,6 +17,7 @@ as if you had typed it there; nothing runs headless (`claude -p`).
 | Ctrl+Y | Allow what it asks, or send your answer |
 | Ctrl+D | Deny it |
 | Ctrl+1 to Ctrl+9 | Pick an answer to its question |
+| Ctrl+N | New thread |
 | Ctrl+E | Show or hide ended sessions |
 | Ctrl+P | Devices |
 | F1 | Show the shortcuts |
@@ -34,6 +35,12 @@ whichever you answer first counts. A question from Claude comes here while
 you're looking at this window, and goes back to Rex a few seconds after you
 look away. An answer in your own words still has to be typed in Rex.
 
+## New threads
+
+New thread (Ctrl+N) opens a Rex tab in the folder you pick and starts `claude`
+there, through `gad threads new`. The tab goes in the Rex session named after
+the folder, made if there's none. It works on this computer only.
+
 ## Several computers
 
 Devices (Ctrl+P) works in both directions:
@@ -46,8 +53,6 @@ Devices (Ctrl+P) works in both directions:
   ever sent over HTTPS or Tailscale.
 - **Let a device reach this one.** It shows a code to scan or a link to copy,
   who is paired, and who may type. The iPhone app keeps one computer at a time.
-
-Not here yet: starting a thread.
 
 ## Look
 

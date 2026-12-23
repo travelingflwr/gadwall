@@ -67,6 +67,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+?"; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Ctrl+Down"; onActivated: backend.step(1) }
     Shortcut { sequence: "Ctrl+Up"; onActivated: backend.step(-1) }
+    Shortcut { sequence: "Ctrl+N"; onActivated: newThread.open() }
     Shortcut { sequence: "Ctrl+E"; onActivated: backend.showEnded = !backend.showEnded }
     Shortcut { sequence: "Ctrl+P"; onActivated: devices.opened ? devices.close() : devices.open() }
     Shortcut { sequence: "Ctrl+."; onActivated: backend.stop() }
@@ -205,7 +206,7 @@ ApplicationWindow {
                             visible: list.count === 0
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
-                            text: qsTr("No agents yet. Start claude in a Rex tab and it shows up here.")
+                            text: qsTr("No agents yet. Start a thread here, or run claude in a Rex tab.")
                             color: win.look.dim
                         }
                     }
@@ -215,12 +216,19 @@ ApplicationWindow {
                         Act {
                             objectName: "ended"
                             look: win.look
-                            visible: (backend.counts.idle || 0) > 0
-                            text: (backend.showEnded ? "▾ " : "▸ ") + qsTr("%Ln ended", "", backend.counts.idle || 0)
+                            visible: (backend.counts.ended || 0) > 0
+                            text: (backend.showEnded ? "▾ " : "▸ ") + qsTr("%Ln ended", "", backend.counts.ended || 0)
                             font.pixelSize: win.look.small
                             onClicked: backend.showEnded = !backend.showEnded
                         }
                         Item { Layout.fillWidth: true }
+                        Act {
+                            objectName: "newThreadButton"
+                            look: win.look
+                            text: qsTr("New thread")
+                            font.pixelSize: win.look.small
+                            onClicked: newThread.open()
+                        }
                         Act {
                             objectName: "devicesButton"
                             look: win.look
@@ -476,6 +484,13 @@ ApplicationWindow {
         }
     }
 
+    NewThread {
+        id: newThread
+        objectName: "newThread"
+        look: win.look
+        rightToLeft: win.rightToLeft
+        onClosed: composer.forceActiveFocus()
+    }
     Devices { id: devices; objectName: "devices"; look: win.look; rightToLeft: win.rightToLeft }
 
     Popup {
@@ -503,6 +518,7 @@ ApplicationWindow {
                     { keys: "Ctrl+Y", action: qsTr("Allow, or send your answer") },
                     { keys: "Ctrl+D", action: qsTr("Deny") },
                     { keys: "Ctrl+1–9", action: qsTr("Pick an answer") },
+                    { keys: "Ctrl+N", action: qsTr("New thread") },
                     { keys: "Ctrl+E", action: qsTr("Show or hide ended sessions") },
                     { keys: "Ctrl+P", action: qsTr("Devices") },
                     { keys: "F1", action: qsTr("Show or hide the shortcuts") },

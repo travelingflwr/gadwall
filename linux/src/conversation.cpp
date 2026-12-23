@@ -17,7 +17,7 @@ QString stateOf(const QJsonObject &agent) {
                 return "trouble";
         return "done";
     }
-    return "idle";
+    return agent["state"].toString() == "ended" ? "ended" : "idle";
 }
 
 static QString oneLine(const QString &text) { return text.simplified().left(200); }
@@ -120,6 +120,7 @@ QList<QVariantMap> agentRows(const QJsonObject &snapshot, const QString &machine
             {"device", machine},
             {"words", words},
             {"activity", oneLine(agent["activity"].toString())},
+            {"block", agent["rex_block"].toString()},
             {"request", request.isEmpty() ? QVariantMap() : requestCard(request)},
             {"updated", QDateTime::fromString(agent["updated"].toString(), Qt::ISODateWithMs).toMSecsSinceEpoch()},
             // A message is typed into the agent's pane, so it needs one, and
@@ -133,7 +134,7 @@ QList<QVariantMap> agentRows(const QJsonObject &snapshot, const QString &machine
 }
 
 void sortRows(QList<QVariantMap> &rows) {
-    static const QStringList order{"blocked", "trouble", "done", "working", "idle"};
+    static const QStringList order{"blocked", "trouble", "done", "working", "idle", "ended"};
     std::stable_sort(rows.begin(), rows.end(), [](const QVariantMap &a, const QVariantMap &b) {
         const auto rank = [](const QVariantMap &row) { return order.indexOf(row["state"].toString()); };
         if (rank(a) != rank(b))

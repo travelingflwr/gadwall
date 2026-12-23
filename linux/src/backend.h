@@ -50,12 +50,16 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(QVariantMap pairing READ pairing NOTIFY devicesChanged)
     Q_PROPERTY(QString devicesProblem READ devicesProblem NOTIFY devicesChanged)
+    // Where a new thread can start, whether one is on its way, and why not.
+    Q_PROPERTY(QVariantList folders READ folders NOTIFY foldersChanged)
+    Q_PROPERTY(bool threadStarting READ threadStarting NOTIFY threadChanged)
+    Q_PROPERTY(QString threadProblem READ threadProblem NOTIFY threadChanged)
     Q_PROPERTY(bool joining READ joining NOTIFY devicesChanged)
 
 public:
     // Tests pass their own state directory, which then also holds the list of
-    // machines, and their own agentpad.
-    explicit Backend(const QString &stateDirectory = {}, const QString &agentpad = {}, QObject *parent = nullptr);
+    // machines, and their own agentpad and gad.
+    explicit Backend(const QString &stateDirectory = {}, const QString &agentpad = {}, const QString &gad = {}, QObject *parent = nullptr);
     ~Backend() override;
 
     QString link() const;
@@ -78,6 +82,9 @@ public:
     QVariantList devices() const { return m_devices; }
     QVariantMap pairing() const { return m_pairing; }
     QString devicesProblem() const { return m_devicesProblem; }
+    QVariantList folders() const { return m_folders; }
+    bool threadStarting() const { return m_opening.state() != QProcess::NotRunning || !m_openedBlock.isEmpty(); }
+    QString threadProblem() const { return m_threadProblem; }
     bool joining() const { return m_joining; }
 
     Q_INVOKABLE void select(const QString &key);
@@ -89,6 +96,11 @@ public:
     Q_INVOKABLE void answer(const QString &request, const QString &decision, bool confirmed,
                             const QVariantMap &answers = {});
     Q_INVOKABLE void startBridge();
+
+    Q_INVOKABLE void loadFolders();
+    // Opens a Rex tab in this folder and types claude into it. The thread is
+    // selected once its session says hello.
+    Q_INVOKABLE void startThread(const QString &folder);
 
     Q_INVOKABLE void loadDevices();
     Q_INVOKABLE void startPairing();
@@ -111,6 +123,9 @@ signals:
     void problemChanged();
     void machinesChanged();
     void devicesChanged();
+    void foldersChanged();
+    void threadChanged();
+    void threadStarted();
     // The message reached the agent, so its draft can go.
     void sent(const QString &key, const QString &text);
 
@@ -124,13 +139,16 @@ private:
     void rebuild();
     void fetchTurns();
     void tellLooking();
+    void addFolders(const QStringList &paths);
+    void setThread(const QString &openedBlock, const QString &problem);
     void takeDevices(QNetworkReply *reply);
     void setProblem(const QString &problem);
     void setDevicesProblem(const QString &problem);
     void setLoading(bool loading);
     void setAnswering(const QString &request);
 
-    QString m_directory, m_machinesFile, m_agentpad;
+    QString m_directory, m_machinesFile, m_agentpad, m_gad;
+    QString m_openedBlock, m_threadProblem; // the new thread's pane in Rex
     QString m_ownAddress; // what another computer calls this one's bridge
     QFileSystemWatcher m_watcher;
     QTimer m_finding, m_settle, m_pairingCheck;
@@ -141,8 +159,8 @@ private:
     QString m_selected, m_problem, m_answering, m_devicesProblem, m_wasLink = "off";
     RowsModel m_agents, m_turns;
     QVariantMap m_current, m_counts, m_pairing;
-    QVariantList m_devices, m_wasMachines;
+    QVariantList m_devices, m_wasMachines, m_folders;
     bool m_loading = false, m_sending = false, m_isLooking = false, m_showEnded = false, m_joining = false;
     bool m_wasReady = false;
-    QProcess m_starting;
+    QProcess m_starting, m_places, m_opening;
 };
