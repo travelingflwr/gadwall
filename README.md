@@ -28,6 +28,11 @@ You decide what your work is called. One machine might have **projects** (reposi
 | | **Manage Places…** | Describe, tag, park, close, reopen, or set the severity. |
 | | **Open Manager…** | All of the above in a page beside your pane (see below). |
 | | **Open Shell in…** | A plain shell session in a place's folder. |
+| Agents | **Agent Board** | Every agent as a card, floating over the tab. The same action closes it. |
+| | **Agent Activity** | Who needs you, what's working, and your plan usage, in a pane beside yours. The same action closes it. |
+| | **Agent Chat…** | Pick a place, and Claude Code opens there as a drawn chat, in a new tab. |
+
+The Agents actions are [agentpad](https://github.com/travelingflwr/agentpad)'s views, and show when it's installed.
 
 **Gadwall never deletes anything.** Closing a place only takes it out of the picker; its folder is never touched.
 

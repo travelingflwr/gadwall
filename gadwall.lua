@@ -22,6 +22,10 @@
 --     Open Manager…         all of the above in a page beside this pane (gad ui)
 --     Open Surface…         weather, airports and Rex, kept current (gad surface open)
 --     Open Shell in…        a plain shell session in a place's folder
+--   Agents (with agentpad installed)
+--     Agent Board           every agent as a card, floating over the tab
+--     Agent Activity        who needs you, what's working, plan usage, beside this pane
+--     Agent Chat…           Claude Code as a drawn chat, in a place's folder
 --
 -- Picking a place on the board, or making a new one, starts a thread in it
 -- the same way New Thread does.
@@ -571,6 +575,97 @@ local function manager(ctx) open_page(ctx, nil) end
 local function surface(ctx) open_page(ctx, "surface") end
 
 ---------------------------------------------------------------------------
+-- agentpad (github.com/travelingflwr/agentpad): the drawn board and chat
+---------------------------------------------------------------------------
+
+-- find_agentpad is where `make install` and Homebrew put agentpad, or nil.
+local function find_agentpad()
+  if is_windows then return nil end
+  for _, p in ipairs({ home .. "/.local/bin/agentpad", "/opt/homebrew/bin/agentpad", "/usr/local/bin/agentpad",
+    "/home/linuxbrew/.linuxbrew/bin/agentpad" }) do
+    local r = rex.exec({ "test", "-x", p }, { stdout = false, stderr = false })
+    if r and r.ok then return p end
+  end
+  return nil
+end
+
+local function here(ctx, what)
+  if ctx ~= nil and ctx.server ~= nil then
+    fail("the session is on " .. ctx.server .. "; " .. what .. " shows this machine's agents")
+  end
+  if not (ctx and ctx.session_id and ctx.block_id) then fail("open " .. what .. " from a Rex pane") end
+end
+
+local function agentpad_pane(argv, label, cwd)
+  return rex.layout.block{ flavor = "com.superlogical.terminal.shell", label = label,
+    options = { command = argv, login = false, cwd = cwd } }
+end
+
+-- close_labelled closes the pane with that label in the tab you're in, and
+-- says whether there was one.
+local function close_labelled(session, label)
+  local view, err = rex.call("session.view", { session_id = session })
+  if not view then fail(err) end
+  for _, w in ipairs(view.windows or {}) do
+    for _, l in ipairs(w.window_id == view.active_window_id and w.layers or {}) do
+      for _, b in ipairs(l.blocks or {}) do
+        if b.label == label then
+          local done, why = rex.call("block.close", { session_id = session, block_id = b.block_id })
+          if not done then fail(why) end
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- agent_board floats the board over the tab, or closes it. The label and the
+-- place are the ones `agentpad float` uses, so each closes the other's.
+local function agent_board(bin)
+  return function(ctx)
+    here(ctx, "Agent Board")
+    if close_labelled(ctx.session_id, "Agents") then return end
+    local made, why = rex.call("session.new_layer", { session_id = ctx.session_id, focus = true,
+      bounds = { 0.66, 0.05, 0.32, 0.6 }, layout = agentpad_pane({ bin, "board" }, "Agents", home) })
+    if not made then fail(why) end
+  end
+end
+
+-- agent_activity opens the activity view beside this pane, or closes the one
+-- this tab has.
+local function agent_activity(bin)
+  return function(ctx)
+    here(ctx, "Agent Activity")
+    if close_labelled(ctx.session_id, "Activity") then return end
+    local made, why = rex.call("session.new_split", { session_id = ctx.session_id, anchor_id = ctx.block_id,
+      direction = "horizontal", side = "after", ratio = 0.62, focus = true,
+      layout = agentpad_pane({ bin, "activity" }, "Activity", home) })
+    if not made then fail(why) end
+  end
+end
+
+-- agent_chat asks for a place and opens Claude Code there as a drawn chat, in
+-- a new tab of this session.
+local function agent_chat(bin)
+  return function(ctx)
+    here(ctx, "Agent Chat")
+    local places = gad_json({ "threads", "places" }, 60)
+    places[#places + 1] = { id = OTHER_FOLDER, title = "Other Folder…", subtitle = "Any folder on this machine", icon = "plus" }
+    local dir, why = rex.ui.pick{ title = "Agent Chat", placeholder = "Place", confirm = "Start", items = places }
+    if dir == nil then return stop(why) end
+    if dir == OTHER_FOLDER then
+      dir, why = browse(nil, "Agent Chat in…", "Use")
+      if dir == nil then return stop(why) end
+    end
+    local name = dir:match("([^/]+)/*$") or "Chat"
+    local made, err = rex.call("session.new_window", { session_id = ctx.session_id, window_label = name,
+      layout = agentpad_pane({ bin, "chat", dir }, nil, dir) })
+    if not made then fail(err) end
+  end
+end
+
+---------------------------------------------------------------------------
 -- The panel (gadwall_panel.lua): who needs you, and your work, in one block
 ---------------------------------------------------------------------------
 
@@ -720,6 +815,17 @@ action("gad_surface", "Open Surface…", "Weather for your places, your airports
   "gad surface weather aviation metar taf airport rex news proactive cards", surface, "Gadwall")
 action("gad_shell", "Open Shell in…", "A shell session in a project's or case's folder",
   "gad shell terminal session project case folder", shell, "Gadwall")
+
+-- agentpad's views, when it's installed.
+local agentpad = find_agentpad()
+if agentpad then
+  action("gad_agent_board", "Agent Board", "Every agent as a card, floating over this tab; again to close it",
+    "gad agentpad agents board float cards claude status", agent_board(agentpad), "Agents")
+  action("gad_agent_activity", "Agent Activity", "Who needs you, what's working, and your plan usage, beside this pane; again to close it",
+    "gad agentpad agents activity needs usage context plan approve", agent_activity(agentpad), "Agents")
+  action("gad_agent_chat", "Agent Chat…", "Claude Code as a drawn chat, in a place's folder",
+    "gad agentpad agent chat claude conversation surface", agent_chat(agentpad), "Agents")
+end
 
 -- Rex before server 1.1 has no Lua blocks, so no panel.
 if rex.plugin then
