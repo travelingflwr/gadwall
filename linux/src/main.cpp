@@ -19,6 +19,8 @@
 #include "theme.h"
 #include "translator.h"
 
+#define VERSION "0.1.0"
+
 // `gadwall --watch` needs no display: it prints how many agents are in each
 // state as one line of JSON, now and whenever that changes. The bar's widget
 // reads it, and it ends when nobody does.
@@ -47,9 +49,28 @@ int main(int argc, char *argv[]) {
     if (argc == 2 && qstrcmp(argv[1], "--watch") == 0)
         return watch(argc, argv);
 
+    // These answer anywhere, over SSH too, so they come before the window.
+    if (argc == 2 && (qstrcmp(argv[1], "--version") == 0 || qstrcmp(argv[1], "-v") == 0)) {
+        std::puts("gadwall " VERSION);
+        return 0;
+    }
+    if (argc == 2 && (qstrcmp(argv[1], "--help") == 0 || qstrcmp(argv[1], "-h") == 0)) {
+        std::puts("gadwall: your coding agents and their conversations, in a window\n\n"
+                  "  gadwall            open the window\n"
+                  "  gadwall --watch    print how many agents are in each state, as JSON, on every change\n"
+                  "  gadwall --version  print the version");
+        return 0;
+    }
+    // Without a display Qt aborts, which looks like a crash.
+    const auto unset = [](const char *name) { return qEnvironmentVariableIsEmpty(name); };
+    if (unset("WAYLAND_DISPLAY") && unset("DISPLAY") && unset("QT_QPA_PLATFORM")) {
+        std::fputs("gadwall: there's no display to open a window on\n", stderr);
+        return 1;
+    }
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("gadwall");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(VERSION);
 
     // Matches the window to gadwall.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
