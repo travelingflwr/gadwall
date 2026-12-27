@@ -1,8 +1,0 @@
-{
-  "off": "Gadwall følger ingen agenter",
-  "quiet": "Ingen agenter har brug for dig",
-  "needsYou": { "one": "%1 har brug for dig", "other": "%1 har brug for dig" },
-  "trouble": { "one": "%1 med problemer", "other": "%1 med problemer" },
-  "working": { "one": "%1 arbejder", "other": "%1 arbejder" },
-  "done": { "one": "%1 færdig", "other": "%1 færdige" }
-}

@@ -70,12 +70,13 @@ Devices (Ctrl+P) works in both directions:
 
 ## In the bar
 
-`plugin/` is a widget for Omarchy's bar: a duck, and how many agents need you
-when any do. A click opens Gadwall. It listens to `gadwall --watch`, which
-prints the counts as JSON whenever they change.
+A duck in Omarchy's bar that says how many agents need you, and opens Gadwall
+when clicked. It's in [its own repository](https://github.com/travelingflwr/omarchy-gadwall):
 
-    cp -r plugin ~/.config/omarchy/plugins/travelingflwr.gadwall  # from the package: /usr/share/gadwall/plugin
-    omarchy bar put travelingflwr.gadwall --section right
+    omarchy plugin add https://github.com/travelingflwr/omarchy-gadwall.git --enable
+
+It listens to `gadwall --watch`, which prints the counts as JSON whenever they
+change.
 
 ## Look
 
