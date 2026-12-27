@@ -1,0 +1,27 @@
+# Gadwall for Linux: your coding agents in a window, made for Omarchy.
+# In an empty folder with this file: makepkg -si
+pkgname=gadwall
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Your coding agents and their conversations in a window, made for Omarchy'
+arch=(x86_64 aarch64)
+url='https://github.com/travelingflwr/gadwall'
+license=(MIT)
+depends=(qt6-base qt6-declarative qt6-svg qt6-wayland)
+makedepends=(cmake)
+optdepends=('omarchy: the theme, the language and the widget in the bar')
+source=("$url/releases/download/linux-v$pkgver/gadwall-linux-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "gadwall-linux-$pkgver/linux" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+check() {
+  QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure --no-tests=error
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

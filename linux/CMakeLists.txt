@@ -38,3 +38,5 @@ install(TARGETS gadwall RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES share/gadwall.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES share/gadwall.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES ../LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/gadwall)
+# The widget for Omarchy's bar, to copy into ~/.config/omarchy/plugins.
+install(DIRECTORY plugin DESTINATION ${CMAKE_INSTALL_DATADIR}/gadwall)

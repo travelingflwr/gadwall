@@ -35,6 +35,19 @@ whichever you answer first counts. A question from Claude comes here while
 you're looking at this window, and goes back to Rex a few seconds after you
 look away. An answer in your own words still has to be typed in Rex.
 
+## Install
+
+It needs agentpad 0.11 or later. On Omarchy, or any Arch Linux, download
+`PKGBUILD` from the [latest release](https://github.com/travelingflwr/gadwall/releases)
+into an empty folder, and there:
+
+    makepkg -si
+
+That builds it on your computer and installs it as a package, which
+`sudo pacman -R gadwall` takes away again. Elsewhere, see
+[Building](#building). New thread also needs `gad`, from the top of this
+repository.
+
 ## New threads
 
 New thread (Ctrl+N) opens a Rex tab in the folder you pick and starts `claude`
@@ -52,7 +65,8 @@ Devices (Ctrl+P) works in both directions:
   `~/.local/state/gadwall/machines.json`, readable only by you, and is only
   ever sent over HTTPS or Tailscale.
 - **Let a device reach this one.** It shows a code to scan or a link to copy,
-  who is paired, and who may type. The iPhone app keeps one computer at a time.
+  who is paired, and who may type. The iPhone and iPad app can follow several
+  computers too.
 
 ## In the bar
 
@@ -60,7 +74,7 @@ Devices (Ctrl+P) works in both directions:
 when any do. A click opens Gadwall. It listens to `gadwall --watch`, which
 prints the counts as JSON whenever they change.
 
-    cp -r plugin ~/.config/omarchy/plugins/travelingflwr.gadwall
+    cp -r plugin ~/.config/omarchy/plugins/travelingflwr.gadwall  # from the package: /usr/share/gadwall/plugin
     omarchy bar put travelingflwr.gadwall --section right
 
 ## Look
