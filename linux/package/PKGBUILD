@@ -11,7 +11,7 @@ depends=(qt6-base qt6-declarative qt6-svg qt6-wayland)
 makedepends=(cmake)
 optdepends=('omarchy: the theme, the language and the widget in the bar')
 source=("$url/releases/download/linux-v$pkgver/gadwall-linux-$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('70e35915c4c8fd00340c1e0c05581dd7d6c5976c5e340ea1fc28d1207ff9ae77')
 
 build() {
   cmake -S "gadwall-linux-$pkgver/linux" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
