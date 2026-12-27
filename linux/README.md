@@ -80,8 +80,9 @@ change.
 
 ## Look
 
-It follows [Plumage](https://github.com/travelingflwr/plumage)'s STYLE.md. The
-rules are in `src/Plumage.qml`: the states and their colors, the text, the edges.
+It follows Plumage, the style of Gadwall's panel in Rex
+([`plumage.lua`](../plumage.lua)). The rules are in `src/Plumage.qml`: the
+states and their colors, the text, the edges.
 
 ## Building
 
